@@ -1,0 +1,23 @@
+# CardClub Phases
+
+- **Current Phase:** Phase 0 — Foundation
+- **Current Status:** Planning — awaiting plan approval
+
+## Phase Tracker
+
+| Phase | Name | Goal | Exit Criteria | Status |
+|---|---|---|---|---|
+| **0** | Foundation | Repo scaffold, pub workspace, 4 packages, empty app, CI, `AGENTS.md`, ADR-0001, `protocol.md` v1 draft, `PHASES.md` | `dart analyze` and `flutter test` pass in CI on an empty skeleton; docs reviewed by user | Planning (awaiting approval) |
+| **1** | Network spike **[MANUAL]** | Prove local connectivity with throwaway-quality code | 3 Android phones on a phone hotspot: 1 authority + QR, all join by QR, two-way messages, dropped phone rejoins; findings written | Not started |
+| **2** | Card & game engine | `card_engine` (deck, shuffle, deal) and complete Bluff game in `game_engine`, no UI/networking | Full simulated Bluff game passes in automated tests; hidden-info tests pass; seeded runs reproducible | Not started |
+| **3** | Session layer | Lobby, join flow, protocol v1, both transports, reconnect/resume, SQLite save/restore, foreground service | Automated integration tests + **[MANUAL]** real-phone test: drop/rejoin mid-game; host killed & resumed | Not started |
+| **4** | Hand view UI **[MANUAL]** | Card fan, sorting, selecting, playing, animations | Feels like real cards on user's phone; user signs off on feel | Not started |
+| **5** | Table view UI **[MANUAL]** | Public-state renderer: Mode 1 split layout (configurable ratio) and Mode 2 full-screen layout | Both modes playable end-to-end on real phones | Not started |
+| **6** | Playtest **[MANUAL]** | Real friends, real room | Written, prioritized list of what broke or confused people | Not started |
+| **7** | Fix & polish | Fix Phase 6 list; onboarding screens explaining hotspot setup | Re-test passes | Not started |
+| **8** | Second game | Add second game to engine; freeze game-module interface | Both games run through the same interface, with tests | Not started |
+| **9+** | Expansion | Free Table, Windows/laptop table, iOS player, browser client, regional/more games (planned separately) | Defined per phase | Not started |
+
+## Parked
+
+*(Items discovered during a phase that belong to a later phase are recorded here instead of being built early.)*
