@@ -1,0 +1,12 @@
+name: cardclub_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+workspace:
+  - apps/cardclub
+  - packages/shared_models
+  - packages/card_engine
+  - packages/game_engine
+  - packages/networking

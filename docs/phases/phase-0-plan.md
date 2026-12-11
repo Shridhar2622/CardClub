@@ -75,12 +75,12 @@ cardclub/
 
 ## 4. Tasks
 
-- [ ] **Task 0.1 — Environment & Git setup:** Verify `dart` and `flutter` SDKs are installed and on `PATH`. Initialize `git` on `main`, commit initial Phase 0 docs, and create branch `phase-0-foundation`. Add root `.gitignore`.
-- [ ] **Task 0.2 — Workspace root configuration:** Create root `pubspec.yaml` (Dart pub workspace) and `analysis_options.yaml` (strict lints including `avoid_print`).
-- [ ] **Task 0.3 — Pure Dart package skeletons:** Create `packages/shared_models`, `packages/card_engine`, `packages/game_engine`, and `packages/networking` with `resolution: workspace`, minimal placeholder exports, and smoke tests. Verify zero Flutter dependencies in `shared_models`, `card_engine`, and `game_engine`.
-- [ ] **Task 0.4 — Empty Flutter app skeleton:** Create `apps/cardclub` via `flutter create`, configure `resolution: workspace`, create empty `lib/features/{role_select,lobby,table_view,hand_view}` directories (`.gitkeep`), and verify default smoke test passes.
-- [ ] **Task 0.5 — CI workflow:** Create `.github/workflows/ci.yml` to run `flutter pub get`, `dart format --output=none --set-exit-if-changed .`, `dart analyze`, `flutter analyze`, `dart test` (for packages), and `flutter test` (for `apps/cardclub`) on every push and pull request.
-- [ ] **Task 0.6 — Verify & Report:** Run full local verification (`dart analyze`, `flutter analyze`, `dart test`, `flutter test`), write `docs/phases/phase-0-report.md`, and update `docs/PHASES.md` to `awaiting sign-off`.
+- [x] **Task 0.1 — Environment & Git setup:** Verify `dart` and `flutter` SDKs are installed and on `PATH`. Initialize `git` on `main`, commit initial Phase 0 docs, and create branch `phase-0-foundation`. Add root `.gitignore`.
+- [x] **Task 0.2 — Workspace root configuration:** Create root `pubspec.yaml` (Dart pub workspace) and `analysis_options.yaml` (strict lints including `avoid_print`).
+- [x] **Task 0.3 — Pure Dart package skeletons:** Create `packages/shared_models`, `packages/card_engine`, `packages/game_engine`, and `packages/networking` with `resolution: workspace`, minimal placeholder exports, and smoke tests. Verify zero Flutter dependencies in `shared_models`, `card_engine`, and `game_engine`.
+- [x] **Task 0.4 — Empty Flutter app skeleton:** Create `apps/cardclub` via `flutter create`, configure `resolution: workspace`, create empty `lib/features/{role_select,lobby,table_view,hand_view}` directories (`.gitkeep`), and verify default smoke test passes.
+- [x] **Task 0.5 — CI workflow:** Create `.github/workflows/ci.yml` to run `flutter pub get`, `dart format --output=none --set-exit-if-changed .`, `dart analyze`, `flutter analyze`, `dart test` (for packages), and `flutter test` (for `apps/cardclub`) on every push and pull request.
+- [x] **Task 0.6 — Verify & Report:** Run full local verification (`dart analyze`, `flutter analyze`, `dart test`, `flutter test`), write `docs/phases/phase-0-report.md`, and update `docs/PHASES.md` to `awaiting sign-off`.
 
 ## 5. Commands to Run
 
@@ -120,10 +120,10 @@ flutter test apps/cardclub
 
 ## 8. Exit Checklist
 
-- [ ] Repo structure matches Section 4 of the Master Prompt.
-- [ ] `shared_models`, `card_engine`, and `game_engine` are pure Dart with zero Flutter imports/dependencies.
-- [ ] `dart analyze` and `flutter analyze` pass with zero issues.
-- [ ] `dart test` passes for all 4 packages and `flutter test` passes for `apps/cardclub`.
-- [ ] `.github/workflows/ci.yml` runs analyze + test on every push.
-- [ ] Foundational docs (`AGENTS.md`, `docs/adr/0001-architecture.md`, `docs/protocol.md`, `docs/PHASES.md`) reviewed and approved.
-- [ ] `docs/phases/phase-0-report.md` completed and `docs/PHASES.md` updated to `awaiting sign-off`.
+- [x] Repo structure matches Section 4 of the Master Prompt.
+- [x] `shared_models`, `card_engine`, and `game_engine` are pure Dart with zero Flutter imports/dependencies.
+- [x] `dart analyze` and `flutter analyze` pass with zero issues.
+- [x] `dart test` passes for all 4 packages and `flutter test` passes for `apps/cardclub`.
+- [x] `.github/workflows/ci.yml` runs analyze + test on every push.
+- [x] Foundational docs (`AGENTS.md`, `docs/adr/0001-architecture.md`, `docs/protocol.md`, `docs/PHASES.md`) reviewed and approved.
+- [x] `docs/phases/phase-0-report.md` completed and `docs/PHASES.md` updated to `awaiting sign-off`.
