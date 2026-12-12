@@ -440,5 +440,176 @@ void main() {
       expect(state.winnerPlayerId, equals('A'));
       expect(state.hands['B']!.length, equals(2));
     });
+
+    test('challenging multi-card accumulated pile awards all cards to loser',
+        () {
+      var state = _fourPlayerState();
+
+      // A plays 'a1' (Ace of spades), B plays 'b2' (2 of spades, bluffing Ace)
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: <String>['a1'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'B',
+          cardIds: <String>['b2'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+
+      expect(state.pile.length, equals(2));
+
+      // C challenges B -> B was bluffing, so B collects both a1 and b2
+      state = BluffEngine.apply(
+        state,
+        const ChallengeAction(playerId: 'C'),
+      ).state;
+
+      expect(state.pile, isEmpty);
+      expect(
+        state.hands['B']!.map((c) => c.cardId),
+        containsAll(<String>['a1', 'b2']),
+      );
+      expect(state.hands['B']!.length, equals(4));
+      expect(state.currentTurnPlayerId, equals('C'));
+    });
+  });
+
+  group('Additional invalid-action guards', () {
+    test('rejects challenging when pile is empty', () {
+      var state = _fourPlayerState();
+
+      // Opening turn (empty pile)
+      expect(
+        () => BluffEngine.apply(state, const ChallengeAction(playerId: 'A')),
+        throwsA(isA<BluffInvalidActionException>()),
+      );
+
+      // After a challenge clears the pile
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: <String>['a1'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+      state = BluffEngine.apply(
+        state,
+        const ChallengeAction(playerId: 'B'),
+      ).state;
+
+      expect(state.pile, isEmpty);
+      expect(
+        () => BluffEngine.apply(state, const ChallengeAction(playerId: 'A')),
+        throwsA(isA<BluffInvalidActionException>()),
+      );
+    });
+
+    test('rejects challenging your own play', () {
+      var state = _fourPlayerState();
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: <String>['a1'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+      state = BluffEngine.apply(state, const PassAction(playerId: 'B')).state;
+      state = BluffEngine.apply(state, const PassAction(playerId: 'C')).state;
+      state = BluffEngine.apply(state, const PassAction(playerId: 'D')).state;
+
+      // Turn returns to A; A cannot challenge A's own play
+      expect(state.currentTurnPlayerId, equals('A'));
+      expect(
+        () => BluffEngine.apply(state, const ChallengeAction(playerId: 'A')),
+        throwsA(isA<BluffInvalidActionException>()),
+      );
+    });
+
+    test('rejects playing while pendingWinnerPlayerId is active', () {
+      var state = _fourPlayerState(
+        customHands: <String, List<PlayingCard>>{
+          'A': <PlayingCard>[_card('a1', Suit.spades, Rank.ace)],
+          'B': <PlayingCard>[_card('b1', Suit.diamonds, Rank.king)],
+          'C': <PlayingCard>[_card('c1', Suit.clubs, Rank.queen)],
+          'D': <PlayingCard>[_card('d1', Suit.hearts, Rank.ace)],
+        },
+      );
+
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: <String>['a1'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+
+      expect(state.pendingWinnerPlayerId, equals('A'));
+      expect(
+        () => BluffEngine.apply(
+          state,
+          const PlayCardsAction(
+            playerId: 'B',
+            cardIds: <String>['b1'],
+            declaredRank: Rank.ace,
+          ),
+        ),
+        throwsA(isA<BluffInvalidActionException>()),
+      );
+    });
+
+    test('rejects all actions after a winner has been declared', () {
+      var state = _fourPlayerState(
+        customHands: <String, List<PlayingCard>>{
+          'A': <PlayingCard>[_card('a1', Suit.spades, Rank.ace)],
+          'B': <PlayingCard>[_card('b1', Suit.diamonds, Rank.king)],
+          'C': <PlayingCard>[_card('c1', Suit.clubs, Rank.queen)],
+          'D': <PlayingCard>[_card('d1', Suit.hearts, Rank.ace)],
+        },
+      );
+
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: <String>['a1'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+      state = BluffEngine.apply(
+        state,
+        const ChallengeAction(playerId: 'B'),
+      ).state;
+
+      expect(state.winnerPlayerId, equals('A'));
+      expect(
+        () => BluffEngine.apply(
+          state,
+          const PlayCardsAction(
+            playerId: 'B',
+            cardIds: <String>['b1'],
+            declaredRank: Rank.king,
+          ),
+        ),
+        throwsA(isA<BluffInvalidActionException>()),
+      );
+      expect(
+        () => BluffEngine.apply(state, const PassAction(playerId: 'B')),
+        throwsA(isA<BluffInvalidActionException>()),
+      );
+      expect(
+        () => BluffEngine.apply(state, const ChallengeAction(playerId: 'B')),
+        throwsA(isA<BluffInvalidActionException>()),
+      );
+    });
   });
 }

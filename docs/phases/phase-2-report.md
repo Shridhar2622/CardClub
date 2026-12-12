@@ -36,7 +36,7 @@ All checks were run after the final edit:
 | `flutter test` (`apps/cardclub`) | Passed | 1/1 |
 | `dart test packages/shared_models` | Passed | 4/4 |
 | `dart test packages/card_engine` | Passed | 9/9 |
-| `dart test packages/game_engine` | Passed | 16/16 (includes Scenario A & B, challenge/win, privacy, determinism, and 7-player multi-deck simulation) |
+| `dart test packages/game_engine` | Passed | 21/21 (includes Scenario A & B, challenge/win, multi-card pile challenge, invalid-action guards, privacy, determinism, and 7-player multi-deck simulation) |
 | `dart test packages/networking` | Passed | 3/3 |
 
 ## 4. Known Issues / Notes
