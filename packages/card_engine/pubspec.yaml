@@ -8,5 +8,8 @@ environment:
 
 resolution: workspace
 
+dependencies:
+  shared_models: any
+
 dev_dependencies:
   test: ^1.25.0
