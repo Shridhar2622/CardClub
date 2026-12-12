@@ -1,4 +1,5 @@
 import 'package:cardclub/features/bluff/card_formatters.dart';
+import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
@@ -220,8 +221,9 @@ class _HandViewState extends State<HandView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final cardWidth = (constraints.maxWidth / 5.2).clamp(64.0, 86.0);
-        final listHeight = (cardWidth * 1.4) + 14;
+        final cardWidth = (constraints.maxWidth / 5.4).clamp(58.0, 82.0);
+        final cardHeight = cardWidth / CardSpriteAtlas.cardAspectRatio;
+        final listHeight = cardHeight + 16;
         return SizedBox(
           height: listHeight,
           child: ListView.separated(

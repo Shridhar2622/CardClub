@@ -7,8 +7,10 @@
 
 ## 1. What Was Built in Step A
 
-- **Traditional Playing Card Redesign (`lib/features/hand_view/playing_card_widget.dart`):**
-  - 5:7 playing-card proportions, white/off-white (`#F8F8F6`) face, rounded corners, top-left rank + suit, large central suit pip, inverted bottom-right rank + suit, traditional red (`#DC2626`) for `♥/♦` and black (`#111111`) for `♠/♣`, `#22C55E` green selection border + lift, and responsive horizontal scrolling in `HandView` (`ListView.separated` + `LayoutBuilder`).
+- **Sprite-Based Playing Cards (`assets/cards/`, `lib/features/hand_view/card_sprite_atlas.dart`, `playing_card_widget.dart`, `hand_view.dart`):**
+  - Registered the 4 `2172 × 724` RGBA suit sprite sheets (`heart.png`, `diamond.png`, `club.png`, `spade.png`) under `apps/cardclub/assets/cards/` in `pubspec.yaml`.
+  - `CardSpriteAtlas` decodes and caches each `ui.Image` once (preloaded at startup, deduplicated in-flight loads, graceful fallback on missing/corrupt assets) and maps all 52 `(Suit, Rank)` combinations to exact verified pixel bounds (`Y = 215.0..506.0`, measured inter-card gap boundaries across `X = 23.5..2151.5`, preserving the `~1:1.80` aspect ratio).
+  - `CardSpritePainter` renders via `CustomPainter` + `Canvas.drawImageRect()` (`BoxFit.contain`), and `PlayingCardWidget` applies the `#22C55E` green selection highlight + lift as a non-destructive overlay, used consistently across `HandView` (horizontal `ListView.separated`) and Challenge Reveal.
 - **Product Navigation Flow (`lib/main.dart`, `lib/features/lobby/`):**
   - `CardClubHomeScreen`: Production **Host Game** and **Join Game** entry points (`kDebugMode`-only Dev Tools menu tucked in the AppBar).
   - `HostLobbyScreen`: Generates room code + QR (`qr_flutter`), discovers host IPs, shows connected players + Host badge, **Configure Game**, and **Cancel**.
@@ -27,10 +29,10 @@ All checks were run after the final edit:
 
 | Check | Result | Notes |
 |---|---|---|
-| `dart format --output=none --set-exit-if-changed .` | Passed | 39 files checked, 0 changes |
+| `dart format --output=none --set-exit-if-changed .` | Passed | 41 files checked, 0 changes |
 | `dart analyze --fatal-infos` | Passed | No issues found |
 | `flutter analyze --fatal-infos` (`apps/cardclub`) | Passed | No issues found |
-| `flutter test` (`apps/cardclub`) | Passed | 8/8 (Home, controller, Mode 1 collapsible table & card bluff & reveal, Mode 2 Master Table, Mode 3 expandable table, Join validation, Waiting Lobby) |
+| `flutter test` (`apps/cardclub`) | Passed | 12/12 (Home, controller, 52-card sprite mappings & 2172x724 cache & small-screen scroll, Mode 1/2/3, Join validation, Waiting Lobby) |
 | `dart test packages/shared_models` | Passed | 4/4 |
 | `dart test packages/card_engine` | Passed | 9/9 |
 | `dart test packages/game_engine` | Passed | 21/21 |

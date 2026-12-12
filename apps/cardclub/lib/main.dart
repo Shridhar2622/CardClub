@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
 import 'package:cardclub/features/lobby/host_lobby_screen.dart';
@@ -11,6 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  unawaited(CardSpriteAtlas.instance.preloadAll());
   runApp(const ProviderScope(child: CardClubApp()));
 }
 

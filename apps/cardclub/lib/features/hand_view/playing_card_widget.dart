@@ -1,21 +1,56 @@
-import 'dart:math' as math;
+import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:cardclub/features/bluff/card_formatters.dart';
+import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
 /// Green accent color used across the minimal Bluff UI.
 const Color kCardClubGreen = Color(0xFF22C55E);
 
-/// Traditional white/off-white playing card widget with 5:7 proportions.
-class PlayingCardWidget extends StatelessWidget {
+/// Paints a single cropped playing card from a decoded sprite sheet using
+/// [Canvas.drawImageRect], preserving the sprite's exact aspect ratio.
+class CardSpritePainter extends CustomPainter {
+  /// Creates a sprite painter.
+  const CardSpritePainter({required this.sheet, required this.srcRect});
+
+  /// Decoded sprite sheet image.
+  final ui.Image sheet;
+
+  /// Exact pixel bounds of the card inside [sheet].
+  final ui.Rect srcRect;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fitted = applyBoxFit(BoxFit.contain, srcRect.size, size);
+    final dstRect = Alignment.center.inscribe(
+      fitted.destination,
+      Offset.zero & size,
+    );
+    final paint = Paint()
+      ..isAntiAlias = true
+      ..filterQuality = FilterQuality.medium;
+    canvas.drawImageRect(sheet, srcRect, dstRect, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CardSpritePainter oldDelegate) {
+    return !identical(oldDelegate.sheet, sheet) ||
+        oldDelegate.srcRect != srcRect;
+  }
+}
+
+/// Sprite-backed playing card widget preserving the original ~1:1.80 aspect
+/// ratio, transparent card corners, and a green selection overlay.
+class PlayingCardWidget extends StatefulWidget {
   /// Creates a playing card widget.
   const PlayingCardWidget({
     super.key,
     required this.card,
     this.isSelected = false,
     this.onTap,
-    this.width = 74.0,
+    this.width = 70.0,
     this.compact = false,
   });
 
@@ -28,45 +63,76 @@ class PlayingCardWidget extends StatelessWidget {
   /// Optional tap callback.
   final VoidCallback? onTap;
 
-  /// Card width; height is derived using a 5:7 playing-card ratio.
+  /// Card width; height is computed from [CardSpriteAtlas.cardAspectRatio].
   final double width;
 
   /// Compact sizing for challenge-reveal strips.
   final bool compact;
 
   @override
+  State<PlayingCardWidget> createState() => _PlayingCardWidgetState();
+}
+
+class _PlayingCardWidgetState extends State<PlayingCardWidget> {
+  ui.Image? _sheet;
+  bool _loadFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveSheet();
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayingCardWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.card.suit != widget.card.suit) {
+      _loadFailed = false;
+      _resolveSheet();
+    }
+  }
+
+  void _resolveSheet() {
+    final cached = CardSpriteAtlas.instance.getCached(widget.card.suit);
+    if (cached != null) {
+      _sheet = cached;
+      return;
+    }
+    _sheet = null;
+    unawaited(
+      CardSpriteAtlas.instance.loadSheet(widget.card.suit).then((img) {
+        if (!mounted) return;
+        setState(() {
+          _sheet = img;
+          _loadFailed = img == null;
+        });
+      }),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final resolvedWidth = compact ? 54.0 : width;
-    final resolvedHeight = resolvedWidth * 1.4; // 5:7 proportion
-    final suitColor = isRedSuit(card.suit)
-        ? const Color(0xFFDC2626)
-        : const Color(0xFF111111);
-    final borderColor = isSelected ? kCardClubGreen : const Color(0xFFD4D4D0);
-    final rankText = rankShortLabel(card.rank);
-    final glyph = suitGlyph(card.suit);
+    final resolvedWidth = widget.compact ? 48.0 : widget.width;
+    final resolvedHeight = resolvedWidth / CardSpriteAtlas.cardAspectRatio;
+    final srcRect = CardSpriteAtlas.sourceRectForRank(widget.card.rank);
+    final radius = BorderRadius.circular(widget.compact ? 7 : 9);
 
     return GestureDetector(
-      onTap: onTap,
+      onTap: widget.onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOut,
-        transform: isSelected
+        transform: widget.isSelected
             ? Matrix4.translationValues(0, -8, 0)
             : Matrix4.identity(),
         width: resolvedWidth,
         height: resolvedHeight,
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 4 : 6,
-          vertical: compact ? 4 : 5,
-        ),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFF0FDF4) : const Color(0xFFF8F8F6),
-          borderRadius: BorderRadius.circular(compact ? 8 : 10),
-          border: Border.all(color: borderColor, width: isSelected ? 2.6 : 1.2),
-          boxShadow: isSelected
+          borderRadius: radius,
+          boxShadow: widget.isSelected
               ? <BoxShadow>[
                   BoxShadow(
-                    color: kCardClubGreen.withValues(alpha: 0.45),
+                    color: kCardClubGreen.withValues(alpha: 0.5),
                     blurRadius: 10,
                     spreadRadius: 1,
                   ),
@@ -80,76 +146,56 @@ class PlayingCardWidget extends StatelessWidget {
                 ],
         ),
         child: Stack(
+          fit: StackFit.expand,
           children: <Widget>[
-            // Top-left corner index
-            Positioned(
-              top: 0,
-              left: 0,
-              child: _cornerIndex(
-                rankText: rankText,
-                glyph: glyph,
-                color: suitColor,
-                compact: compact,
-              ),
-            ),
-            // Large center suit pip
-            Center(
-              child: Text(
-                glyph,
-                style: TextStyle(
-                  color: suitColor,
-                  fontSize: compact ? 20 : (resolvedWidth * 0.42),
-                  height: 1.0,
+            if (_sheet != null)
+              CustomPaint(
+                painter: CardSpritePainter(sheet: _sheet!, srcRect: srcRect),
+              )
+            else
+              _buildFallbackCard(radius),
+            if (widget.isSelected)
+              IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    color: kCardClubGreen.withValues(alpha: 0.14),
+                    border: Border.all(color: kCardClubGreen, width: 2.6),
+                  ),
                 ),
               ),
-            ),
-            // Inverted bottom-right corner index
-            Positioned(
-              bottom: 0,
-              right: 0,
-              child: Transform.rotate(
-                angle: math.pi,
-                child: _cornerIndex(
-                  rankText: rankText,
-                  glyph: glyph,
-                  color: suitColor,
-                  compact: compact,
-                ),
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _cornerIndex({
-    required String rankText,
-    required String glyph,
-    required Color color,
-    required bool compact,
-  }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text(
-          rankText,
-          style: TextStyle(
-            color: color,
-            fontSize: compact ? 10 : 13,
-            fontWeight: FontWeight.w800,
-            height: 1.0,
-          ),
-        ),
-        Text(
-          glyph,
-          style: TextStyle(
-            color: color,
-            fontSize: compact ? 9 : 11,
-            height: 1.0,
-          ),
-        ),
-      ],
+  Widget _buildFallbackCard(BorderRadius radius) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8F8F6),
+        borderRadius: radius,
+        border: Border.all(color: const Color(0xFFD4D4D0)),
+      ),
+      alignment: Alignment.center,
+      child: _loadFailed
+          ? Text(
+              '${rankShortLabel(widget.card.rank)}\n${widget.card.suit.name[0].toUpperCase()}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Color(0xFF111111),
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            )
+          : Text(
+              rankShortLabel(widget.card.rank),
+              style: const TextStyle(
+                color: Color(0xFF999995),
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            ),
     );
   }
 }
