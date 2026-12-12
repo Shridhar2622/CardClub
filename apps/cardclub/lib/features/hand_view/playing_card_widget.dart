@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
@@ -5,7 +7,7 @@ import 'package:shared_models/shared_models.dart';
 /// Green accent color used across the minimal Bluff UI.
 const Color kCardClubGreen = Color(0xFF22C55E);
 
-/// Clean, functional playing card widget (themes are parked for Phase 4).
+/// Traditional white/off-white playing card widget with 5:7 proportions.
 class PlayingCardWidget extends StatelessWidget {
   /// Creates a playing card widget.
   const PlayingCardWidget({
@@ -13,6 +15,7 @@ class PlayingCardWidget extends StatelessWidget {
     required this.card,
     this.isSelected = false,
     this.onTap,
+    this.width = 74.0,
     this.compact = false,
   });
 
@@ -25,72 +28,128 @@ class PlayingCardWidget extends StatelessWidget {
   /// Optional tap callback.
   final VoidCallback? onTap;
 
-  /// Compact sizing for challenge-reveal strips or small screens.
+  /// Card width; height is derived using a 5:7 playing-card ratio.
+  final double width;
+
+  /// Compact sizing for challenge-reveal strips.
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final width = compact ? 52.0 : 66.0;
-    final height = compact ? 76.0 : 96.0;
+    final resolvedWidth = compact ? 54.0 : width;
+    final resolvedHeight = resolvedWidth * 1.4; // 5:7 proportion
     final suitColor = isRedSuit(card.suit)
-        ? const Color(0xFFEF4444)
-        : Colors.white;
-    final borderColor = isSelected ? kCardClubGreen : const Color(0xFF333333);
+        ? const Color(0xFFDC2626)
+        : const Color(0xFF111111);
+    final borderColor = isSelected ? kCardClubGreen : const Color(0xFFD4D4D0);
+    final rankText = rankShortLabel(card.rank);
+    final glyph = suitGlyph(card.suit);
 
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
         transform: isSelected
-            ? Matrix4.translationValues(0, -6, 0)
+            ? Matrix4.translationValues(0, -8, 0)
             : Matrix4.identity(),
-        width: width,
-        height: height,
-        padding: EdgeInsets.all(compact ? 5 : 7),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF0A2414) : const Color(0xFF121212),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: borderColor, width: isSelected ? 2.0 : 1.2),
+        width: resolvedWidth,
+        height: resolvedHeight,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 4 : 6,
+          vertical: compact ? 4 : 5,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        decoration: BoxDecoration(
+          color: isSelected ? const Color(0xFFF0FDF4) : const Color(0xFFF8F8F6),
+          borderRadius: BorderRadius.circular(compact ? 8 : 10),
+          border: Border.all(color: borderColor, width: isSelected ? 2.6 : 1.2),
+          boxShadow: isSelected
+              ? <BoxShadow>[
+                  BoxShadow(
+                    color: kCardClubGreen.withValues(alpha: 0.45),
+                    blurRadius: 10,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : <BoxShadow>[
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+        ),
+        child: Stack(
           children: <Widget>[
-            Text(
-              rankShortLabel(card.rank),
-              style: TextStyle(
-                color: isSelected ? kCardClubGreen : Colors.white,
-                fontSize: compact ? 13 : 16,
-                fontWeight: FontWeight.w700,
+            // Top-left corner index
+            Positioned(
+              top: 0,
+              left: 0,
+              child: _cornerIndex(
+                rankText: rankText,
+                glyph: glyph,
+                color: suitColor,
+                compact: compact,
               ),
             ),
-            Expanded(
-              child: Center(
-                child: Text(
-                  suitGlyph(card.suit),
-                  style: TextStyle(
-                    color: suitColor,
-                    fontSize: compact ? 18 : 26,
-                  ),
+            // Large center suit pip
+            Center(
+              child: Text(
+                glyph,
+                style: TextStyle(
+                  color: suitColor,
+                  fontSize: compact ? 20 : (resolvedWidth * 0.42),
+                  height: 1.0,
                 ),
               ),
             ),
-            Align(
-              alignment: Alignment.bottomRight,
-              child: Text(
-                rankShortLabel(card.rank),
-                style: TextStyle(
-                  color: isSelected
-                      ? kCardClubGreen
-                      : Colors.white.withValues(alpha: 0.7),
-                  fontSize: compact ? 10 : 12,
-                  fontWeight: FontWeight.w600,
+            // Inverted bottom-right corner index
+            Positioned(
+              bottom: 0,
+              right: 0,
+              child: Transform.rotate(
+                angle: math.pi,
+                child: _cornerIndex(
+                  rankText: rankText,
+                  glyph: glyph,
+                  color: suitColor,
+                  compact: compact,
                 ),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _cornerIndex({
+    required String rankText,
+    required String glyph,
+    required Color color,
+    required bool compact,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          rankText,
+          style: TextStyle(
+            color: color,
+            fontSize: compact ? 10 : 13,
+            fontWeight: FontWeight.w800,
+            height: 1.0,
+          ),
+        ),
+        Text(
+          glyph,
+          style: TextStyle(
+            color: color,
+            fontSize: compact ? 9 : 11,
+            height: 1.0,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -108,7 +167,7 @@ class CardBackStackWidget extends StatelessWidget {
     final isEmpty = count == 0;
     return SizedBox(
       width: 68,
-      height: 92,
+      height: 94,
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
@@ -146,8 +205,8 @@ class CardBackStackWidget extends StatelessWidget {
 
   Widget _cardBack({required double opacity, Widget? child}) {
     return Container(
-      width: 56,
-      height: 80,
+      width: 58,
+      height: 82,
       decoration: BoxDecoration(
         color: const Color(0xFF141414).withValues(alpha: opacity),
         borderRadius: BorderRadius.circular(8),

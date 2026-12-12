@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
+import 'package:cardclub/features/lobby/host_lobby_screen.dart';
+import 'package:cardclub/features/lobby/join_game_screen.dart';
 import 'package:cardclub/spike/spike_client_screen.dart';
 import 'package:cardclub/spike/spike_host_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,15 +35,88 @@ class CardClubApp extends StatelessWidget {
   }
 }
 
-/// Minimal pure-black CardClub home screen.
+/// Production Home Screen: Host Game and Join Game.
 class CardClubHomeScreen extends StatelessWidget {
   /// Creates the home screen.
   const CardClubHomeScreen({super.key});
+
+  void _openDevMenu(BuildContext context) {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: const Color(0xFF121212),
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ListTile(
+                leading: const Icon(Icons.play_arrow, color: kCardClubGreen),
+                title: const Text('Local Pass-and-Play Bluff (Dev)'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const CreateBluffGameScreen(),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.qr_code_2, color: Colors.white70),
+                title: const Text('Phase 1 Spike Host (Dev)'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SpikeHostScreen(),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.qr_code_scanner,
+                  color: Colors.white70,
+                ),
+                title: const Text('Phase 1 Spike Join (Dev)'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SpikeClientScreen(),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        elevation: 0,
+        actions: <Widget>[
+          if (kDebugMode)
+            IconButton(
+              tooltip: 'Dev Tools',
+              onPressed: () => _openDevMenu(context),
+              icon: const Icon(Icons.build_outlined, color: Colors.white38),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: Padding(
@@ -49,14 +125,14 @@ class CardClubHomeScreen extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                const Icon(Icons.style, color: Colors.white, size: 48),
-                const SizedBox(height: 12),
+                const Icon(Icons.style, color: Colors.white, size: 54),
+                const SizedBox(height: 14),
                 const Text(
                   'CardClub',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 28,
+                    fontSize: 30,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -66,13 +142,13 @@ class CardClubHomeScreen extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white60, fontSize: 14),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 36),
                 ElevatedButton.icon(
                   onPressed: () {
                     unawaited(
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => const CreateBluffGameScreen(),
+                          builder: (_) => const HostLobbyScreen(),
                         ),
                       ),
                     );
@@ -80,63 +156,35 @@ class CardClubHomeScreen extends StatelessWidget {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: kCardClubGreen,
                     foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    padding: const EdgeInsets.symmetric(vertical: 15),
                   ),
-                  icon: const Icon(Icons.play_arrow),
+                  icon: const Icon(Icons.wifi_tethering),
                   label: const Text(
-                    'Play Bluff',
+                    'Host Game',
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                   ),
                 ),
-                const SizedBox(height: 24),
-                const Divider(color: Color(0xFF222222)),
                 const SizedBox(height: 12),
-                const Text(
-                  'Phase 1 Network Spike (Dev)',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white38, fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          unawaited(
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const SpikeHostScreen(),
-                              ),
-                            ),
-                          );
-                        },
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white70,
-                          side: const BorderSide(color: Color(0xFF333333)),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    unawaited(
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const JoinGameScreen(),
                         ),
-                        child: const Text('Spike Host'),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          unawaited(
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const SpikeClientScreen(),
-                              ),
-                            ),
-                          );
-                        },
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white70,
-                          side: const BorderSide(color: Color(0xFF333333)),
-                        ),
-                        child: const Text('Spike Join'),
-                      ),
-                    ),
-                  ],
+                    );
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFF444444)),
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                  ),
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text(
+                    'Join Game',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                  ),
                 ),
               ],
             ),

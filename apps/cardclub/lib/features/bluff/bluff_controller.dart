@@ -5,13 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:game_engine/game_engine.dart';
 import 'package:shared_models/shared_models.dart';
 
-/// Hosting layout mode for the Bluff session.
+/// Presentation/hosting mode for the Bluff session.
 enum HostingMode {
-  /// Mode 1: Master table (~35%) + private hand (~65%) on the same phone.
+  /// Mode 1: Host is authority + player; expandable Table (top) + Hand (bottom).
   mode1HostPlays,
 
-  /// Mode 2: Dedicated full-screen Master Table (with optional player view toggle).
+  /// Mode 2: Dedicated full-screen Master Table (host is authority only).
   mode2DedicatedTable,
+
+  /// Mode 3: Player device; primary Hand + compact status bar + expandable Table.
+  mode3PlayerDevice,
 }
 
 /// State held by [BluffGameController].
@@ -92,22 +95,28 @@ class BluffGameController extends Notifier<BluffControllerState> {
   void startNewGame({
     required BluffConfig config,
     required HostingMode hostingMode,
+    String? localViewerId,
     int? seed,
   }) {
     final rng = seed != null ? Random(seed) : Random();
     final engineState = BluffEngine.newGame(config, random: rng);
-    startFromState(state: engineState, hostingMode: hostingMode);
+    startFromState(
+      state: engineState,
+      hostingMode: hostingMode,
+      localViewerId: localViewerId,
+    );
   }
 
   /// Initializes the controller from an existing [BluffState] (helpful for tests).
   void startFromState({
     required BluffState state,
     required HostingMode hostingMode,
+    String? localViewerId,
   }) {
     this.state = BluffControllerState._withEngine(
       state,
       hostingMode: hostingMode,
-      activeViewerId: state.playerIds.first,
+      activeViewerId: localViewerId ?? state.playerIds.first,
       gameLog: const <String>['Game started — any player may lead'],
     );
   }

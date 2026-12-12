@@ -218,33 +218,37 @@ class _HandViewState extends State<HandView> {
       );
     }
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 8, bottom: 2),
-        child: Row(
-          children: hand
-              .map(
-                (card) => Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: PlayingCardWidget(
-                    card: card,
-                    isSelected: _selectedCardIds.contains(card.cardId),
-                    onTap: () {
-                      setState(() {
-                        if (_selectedCardIds.contains(card.cardId)) {
-                          _selectedCardIds.remove(card.cardId);
-                        } else {
-                          _selectedCardIds.add(card.cardId);
-                        }
-                      });
-                    },
-                  ),
-                ),
-              )
-              .toList(growable: false),
-        ),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cardWidth = (constraints.maxWidth / 5.2).clamp(64.0, 86.0);
+        final listHeight = (cardWidth * 1.4) + 14;
+        return SizedBox(
+          height: listHeight,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(top: 10, bottom: 4),
+            itemCount: hand.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final card = hand[index];
+              return PlayingCardWidget(
+                card: card,
+                width: cardWidth,
+                isSelected: _selectedCardIds.contains(card.cardId),
+                onTap: () {
+                  setState(() {
+                    if (_selectedCardIds.contains(card.cardId)) {
+                      _selectedCardIds.remove(card.cardId);
+                    } else {
+                      _selectedCardIds.add(card.cardId);
+                    }
+                  });
+                },
+              );
+            },
+          ),
+        );
+      },
     );
   }
 

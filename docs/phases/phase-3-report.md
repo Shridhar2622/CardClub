@@ -1,44 +1,46 @@
-# Phase 3 Report: Bluff Game UI & Engine Integration
+# Phase 3 Report (Step A): Product UI Revision & Three Presentation Modes
 
-- **Phase:** 3 — Bluff game UI & engine integration
+- **Phase:** 3 (Step A) — Product UI Revision
 - **Branch:** `phase-3-bluff-ui`
-- **Status:** Awaiting sign-off
+- **Status:** Awaiting sign-off (before Step B — Multiplayer Integration)
 - **Date:** 2026-12-13
 
-## 1. What Was Built
+## 1. What Was Built in Step A
 
-- **Engine Integration (`apps/cardclub` + `flutter_riverpod: ^3.5.0`):**
-  - `BluffGameController` (`lib/features/bluff/bluff_controller.dart`) wrapping pure-Dart `BluffEngine.newGame` and `BluffEngine.apply`, keeping `BluffState` private and exposing only `publicView()` and `viewFor(playerId)` plus a human-readable `gameLog`.
-  - `card_formatters.dart` (`rankShortLabel`, `suitGlyph`, `isRedSuit`) keeping visual rendering independent of `PlayingCard` identity.
-- **Minimal Pure-Black Master Table (`lib/features/table_view/master_table_view.dart`):**
-  - `#000000` black background, white typography, green (`#22C55E`) active-turn highlight, seat chips with card counts (`A • 6`), center face-down stack (`Pile: N`, `Declared: R`), turn banner, contextual challenge summary (zero card identities), and minimal `Game Log`—with no permanent internal engine badges.
-- **Player Hand & Declaration Panel (`lib/features/hand_view/`):**
-  - `PlayingCardWidget` (`playing_card_widget.dart`) with a single clean dark card appearance (themes parked for Phase 4) and green border/lift when selected, plus `CardBackStackWidget` for the center pile.
-  - `HandView` (`hand_view.dart`) with tap-to-select private cards, hand-derived distinct-rank `Declare Rank` picker (free choice on empty pile; locked & highlighted `declaredRank` on active pile even if the player does not hold that rank so bluffs remain possible), `Selected | Declaring` bar, **Pass / Play / Challenge** buttons, and challenger-only `lastChallengeReveal`.
-- **Setup, Mode 1 & Mode 2, and Dev Seat Switcher (`lib/features/lobby/create_bluff_game_screen.dart`, `lib/features/bluff/bluff_game_screen.dart`, `lib/main.dart`):**
-  - `CreateBluffGameScreen` supporting `>= 3` players (no cap at 6), multi-deck count, `Equal All` / `Fixed Count`, `Clockwise` / `Anticlockwise`, and Mode 1 vs Mode 2.
-  - `BluffGameScreen` using `LayoutBuilder` for Mode 1 (~35% table / ~65% hand on phones with Expand/Collapse toggle, side-by-side on wide screens) and Mode 2 (full-screen Master Table with optional `Dev Hand` toggle), plus a clearly labeled `DEV SEAT:` switcher for local testing.
+- **Traditional Playing Card Redesign (`lib/features/hand_view/playing_card_widget.dart`):**
+  - 5:7 playing-card proportions, white/off-white (`#F8F8F6`) face, rounded corners, top-left rank + suit, large central suit pip, inverted bottom-right rank + suit, traditional red (`#DC2626`) for `♥/♦` and black (`#111111`) for `♠/♣`, `#22C55E` green selection border + lift, and responsive horizontal scrolling in `HandView` (`ListView.separated` + `LayoutBuilder`).
+- **Product Navigation Flow (`lib/main.dart`, `lib/features/lobby/`):**
+  - `CardClubHomeScreen`: Production **Host Game** and **Join Game** entry points (`kDebugMode`-only Dev Tools menu tucked in the AppBar).
+  - `HostLobbyScreen`: Generates room code + QR (`qr_flutter`), discovers host IPs, shows connected players + Host badge, **Configure Game**, and **Cancel**.
+  - `JoinGameScreen`: Option A (**Scan Host QR Code** with `MobileScannerController` disposal + camera error fallback) and Option B (**4-Digit Room Code + Host IP** with player-facing validation errors).
+  - `WaitingLobbyScreen`: Displays room code, connected players, Host badge, `Connected` pill, `Waiting for host to configure and start the game...`, and **Leave Lobby** (plus `kDebugMode`-only Mode 3 preview).
+  - `CreateBluffGameScreen`: Derives player count from connected lobby participants (including host in Mode 1, excluding host in Mode 2), validates `>= 2` players, and supports decks, `Equal All` / `Fixed Count`, `Clockwise` / `Anticlockwise`, and Mode 1 / Mode 2.
+- **Three Gameplay Presentation Modes (`lib/features/bluff/bluff_game_screen.dart`):**
+  - **Mode 1 — Host Plays:** Upper `MasterTableView`, lower `HandView`, with draggable/expandable/collapsible table handle.
+  - **Mode 2 — Dedicated Master Table:** Full-screen `MasterTableView`, no private hand or player identity for the host.
+  - **Mode 3 — Player Device:** Primary `HandView` + compact public status bar (`Pile`, `Rank`, `Turn`) that expands/collapses the full `MasterTableView` on tap.
+  - `DEV SEAT:` switcher is hidden behind `kDebugMode` + toolbar toggle.
 
-## 2. Deviations from Plan
+## 2. Verification Results
 
-- Fixed a minor pre-existing WebSocket close race in `packages/networking/lib/src/spike_server.dart` (`_sendEnvelope` checking `socket.closeCode == null` and catching `StateError`) exposed during the full workspace test run.
-
-## 3. Verification Results
-
-All checks were run after the final code edit:
+All checks were run after the final edit:
 
 | Check | Result | Notes |
 |---|---|---|
-| `dart format --output=none --set-exit-if-changed .` | Passed | 35 files checked, 0 changes |
+| `dart format --output=none --set-exit-if-changed .` | Passed | 39 files checked, 0 changes |
 | `dart analyze --fatal-infos` | Passed | No issues found |
 | `flutter analyze --fatal-infos` (`apps/cardclub`) | Passed | No issues found |
-| `flutter test` (`apps/cardclub`) | Passed | 5/5 (home screen, controller, Mode 1 bluff + rank lock + challenger-only reveal, Mode 2 Master Table) |
+| `flutter test` (`apps/cardclub`) | Passed | 8/8 (Home, controller, Mode 1 collapsible table & card bluff & reveal, Mode 2 Master Table, Mode 3 expandable table, Join validation, Waiting Lobby) |
 | `dart test packages/shared_models` | Passed | 4/4 |
 | `dart test packages/card_engine` | Passed | 9/9 |
 | `dart test packages/game_engine` | Passed | 21/21 |
 | `dart test packages/networking` | Passed | 3/3 |
 
-## 4. Sign-Off Checklist
+## 3. Manual Visual Inspection Checklist (Before Step B)
 
-- [ ] Review the Bluff UI, Mode 1 / Mode 2 layouts, and controller/widget tests.
-- [ ] Reply with **"Phase 3 approved"** when ready to merge `phase-3-bluff-ui` into `main` and plan Phase 4 (Session Layer).
+- [ ] Run on Android emulator / phone (`flutter run` in `apps/cardclub`) and inspect:
+  - Home screen (`Host Game` / `Join Game`)
+  - Host Lobby (QR + room code) and Join screen (QR + manual entry)
+  - Traditional white/off-white playing cards and green selection highlight
+  - Mode 1 (draggable/collapsible table), Mode 2 (full Master Table), and Mode 3 (compact bar + expandable table)
+- [ ] Reply with **"Step A approved"** to proceed to **Step B (Multiplayer Integration)**.

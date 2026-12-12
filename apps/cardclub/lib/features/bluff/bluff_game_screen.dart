@@ -1,15 +1,20 @@
 import 'dart:async';
 
 import 'package:cardclub/features/bluff/bluff_controller.dart';
+import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
 import 'package:cardclub/features/table_view/master_table_view.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
-/// Responsive Bluff game screen supporting Mode 1 (split) and Mode 2 (dedicated).
+/// Responsive Bluff game screen supporting all 3 presentation modes:
+/// - Mode 1: Host Plays (collapsible/draggable Table + Hand)
+/// - Mode 2: Dedicated Master Table (full-screen public Table)
+/// - Mode 3: Player Device (primary Hand + compact status bar + expandable Table)
 class BluffGameScreen extends ConsumerStatefulWidget {
   /// Creates the Bluff game screen.
   const BluffGameScreen({super.key});
@@ -19,8 +24,10 @@ class BluffGameScreen extends ConsumerStatefulWidget {
 }
 
 class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
-  bool _tableExpanded = false;
-  bool _mode2ShowHandPreview = false;
+  double _mode1TableFraction = 0.35;
+  bool _mode1TableCollapsed = false;
+  bool _mode3TableExpanded = false;
+  bool _showDevSeatSwitcher = false;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +45,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
     final viewerId = controllerState.activeViewerId;
     final playerView = controllerState.viewFor(viewerId);
     final controller = ref.read(bluffControllerProvider.notifier);
+    final mode = controllerState.hostingMode;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -45,22 +53,21 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: Text(
-          controllerState.hostingMode == HostingMode.mode2DedicatedTable
+          mode == HostingMode.mode2DedicatedTable
               ? 'Bluff • Master Table'
               : 'Bluff',
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         actions: <Widget>[
-          if (controllerState.hostingMode == HostingMode.mode2DedicatedTable)
-            TextButton(
+          if (kDebugMode && mode != HostingMode.mode2DedicatedTable)
+            IconButton(
+              tooltip: 'Dev Seat Switcher',
               onPressed: () {
-                setState(() {
-                  _mode2ShowHandPreview = !_mode2ShowHandPreview;
-                });
+                setState(() => _showDevSeatSwitcher = !_showDevSeatSwitcher);
               },
-              child: Text(
-                _mode2ShowHandPreview ? 'Table' : 'Dev Hand',
-                style: const TextStyle(color: kCardClubGreen),
+              icon: Icon(
+                Icons.switch_account_outlined,
+                color: _showDevSeatSwitcher ? kCardClubGreen : Colors.white54,
               ),
             ),
           IconButton(
@@ -80,97 +87,274 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
       ),
       body: Column(
         children: <Widget>[
-          _buildDevSeatSwitcher(publicView, viewerId, controller),
+          if (kDebugMode &&
+              _showDevSeatSwitcher &&
+              mode != HostingMode.mode2DedicatedTable)
+            _buildDevSeatSwitcher(publicView, viewerId, controller),
           if (controllerState.errorMessage != null)
-            Container(
-              width: double.infinity,
-              color: const Color(0xFF3A0D0D),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      controllerState.errorMessage!,
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: controller.clearError,
-                    child: const Icon(
-                      Icons.close,
-                      color: Colors.white70,
-                      size: 16,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _buildErrorBanner(controllerState.errorMessage!, controller),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                if (controllerState.hostingMode ==
-                    HostingMode.mode2DedicatedTable) {
-                  if (_mode2ShowHandPreview && playerView != null) {
-                    return _buildHand(playerView, controller);
-                  }
-                  return MasterTableView(
+                return switch (mode) {
+                  HostingMode.mode2DedicatedTable => MasterTableView(
                     publicView: publicView,
                     gameLog: controllerState.gameLog,
                     compact: false,
-                  );
-                }
-
-                // Mode 1: Host also plays (shared Table + Hand)
-                if (playerView == null) {
-                  return MasterTableView(
-                    publicView: publicView,
-                    gameLog: controllerState.gameLog,
-                  );
-                }
-
-                final isWide = constraints.maxWidth >= 700;
-                if (isWide) {
-                  return Row(
-                    children: <Widget>[
-                      Expanded(
-                        flex: 4,
-                        child: MasterTableView(
-                          publicView: publicView,
-                          gameLog: controllerState.gameLog,
-                          compact: false,
-                        ),
-                      ),
-                      Container(width: 1, color: const Color(0xFF262626)),
-                      Expanded(
-                        flex: 6,
-                        child: _buildHand(playerView, controller),
-                      ),
-                    ],
-                  );
-                }
-
-                final tableFlex = _tableExpanded ? 65 : 35;
-                final handFlex = 100 - tableFlex;
-
-                return Column(
-                  children: <Widget>[
-                    Expanded(
-                      flex: tableFlex,
-                      child: MasterTableView(
-                        publicView: publicView,
-                        gameLog: controllerState.gameLog,
-                        compact: !_tableExpanded,
-                      ),
-                    ),
-                    _buildSplitDivider(),
-                    Expanded(
-                      flex: handFlex,
-                      child: _buildHand(playerView, controller),
-                    ),
-                  ],
-                );
+                  ),
+                  HostingMode.mode3PlayerDevice =>
+                    playerView == null
+                        ? const SizedBox.shrink()
+                        : _buildMode3PlayerLayout(
+                            publicView: publicView,
+                            playerView: playerView,
+                            gameLog: controllerState.gameLog,
+                            controller: controller,
+                            constraints: constraints,
+                          ),
+                  HostingMode.mode1HostPlays =>
+                    playerView == null
+                        ? MasterTableView(
+                            publicView: publicView,
+                            gameLog: controllerState.gameLog,
+                          )
+                        : _buildMode1HostPlaysLayout(
+                            publicView: publicView,
+                            playerView: playerView,
+                            gameLog: controllerState.gameLog,
+                            controller: controller,
+                            constraints: constraints,
+                          ),
+                };
               },
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMode1HostPlaysLayout({
+    required BluffPublicView publicView,
+    required BluffPlayerView playerView,
+    required List<String> gameLog,
+    required BluffGameController controller,
+    required BoxConstraints constraints,
+  }) {
+    if (constraints.maxWidth >= 700) {
+      return Row(
+        children: <Widget>[
+          if (!_mode1TableCollapsed)
+            Expanded(
+              flex: 4,
+              child: MasterTableView(
+                publicView: publicView,
+                gameLog: gameLog,
+                compact: false,
+              ),
+            ),
+          GestureDetector(
+            onTap: () =>
+                setState(() => _mode1TableCollapsed = !_mode1TableCollapsed),
+            child: Container(
+              width: 22,
+              color: const Color(0xFF0E0E0E),
+              alignment: Alignment.center,
+              child: Icon(
+                _mode1TableCollapsed ? Icons.chevron_right : Icons.chevron_left,
+                color: Colors.white54,
+                size: 18,
+              ),
+            ),
+          ),
+          Expanded(flex: 6, child: _buildHand(playerView, controller)),
+        ],
+      );
+    }
+
+    final totalHeight = constraints.maxHeight;
+    final tableHeight = _mode1TableCollapsed
+        ? 0.0
+        : (totalHeight * _mode1TableFraction).clamp(110.0, totalHeight * 0.65);
+
+    return Column(
+      children: <Widget>[
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          height: tableHeight,
+          child: _mode1TableCollapsed
+              ? const SizedBox.shrink()
+              : MasterTableView(
+                  publicView: publicView,
+                  gameLog: gameLog,
+                  compact: _mode1TableFraction < 0.5,
+                ),
+        ),
+        _buildMode1Handle(totalHeight, publicView),
+        Expanded(child: _buildHand(playerView, controller)),
+      ],
+    );
+  }
+
+  Widget _buildMode1Handle(double totalHeight, BluffPublicView publicView) {
+    final declared = publicView.declaredRank;
+    final compactSummary = _mode1TableCollapsed
+        ? 'Pile: ${publicView.pileCount} • ${declared == null ? "No Rank" : "Declared: ${rankShortLabel(declared)}"}'
+        : (_mode1TableFraction >= 0.5
+              ? 'Collapse Table'
+              : 'Expand / Drag Table');
+
+    return GestureDetector(
+      onVerticalDragUpdate: (details) {
+        if (totalHeight <= 0) return;
+        setState(() {
+          _mode1TableCollapsed = false;
+          _mode1TableFraction =
+              (_mode1TableFraction + details.delta.dy / totalHeight).clamp(
+                0.22,
+                0.65,
+              );
+        });
+      },
+      onTap: () {
+        setState(() {
+          _mode1TableCollapsed = !_mode1TableCollapsed;
+        });
+      },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: const BoxDecoration(
+          color: Color(0xFF0E0E0E),
+          border: Border.symmetric(
+            horizontal: BorderSide(color: Color(0xFF262626)),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Icon(
+              _mode1TableCollapsed
+                  ? Icons.keyboard_arrow_down
+                  : Icons.drag_handle,
+              color: Colors.white54,
+              size: 16,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              compactSummary,
+              style: const TextStyle(color: Colors.white70, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMode3PlayerLayout({
+    required BluffPublicView publicView,
+    required BluffPlayerView playerView,
+    required List<String> gameLog,
+    required BluffGameController controller,
+    required BoxConstraints constraints,
+  }) {
+    final declared = publicView.declaredRank;
+    final turnText = publicView.winnerPlayerId != null
+        ? '${publicView.winnerPlayerId} Wins'
+        : publicView.isOpeningPlay
+        ? 'Any Player'
+        : "${publicView.currentTurnPlayerId}'s Turn";
+
+    return Column(
+      children: <Widget>[
+        GestureDetector(
+          onTap: () =>
+              setState(() => _mode3TableExpanded = !_mode3TableExpanded),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: const BoxDecoration(
+              color: Color(0xFF0E0E0E),
+              border: Border(bottom: BorderSide(color: Color(0xFF262626))),
+            ),
+            child: Row(
+              children: <Widget>[
+                Text(
+                  'Pile: ${publicView.pileCount}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  declared == null
+                      ? 'Rank: -'
+                      : 'Rank: ${rankShortLabel(declared)}',
+                  style: TextStyle(
+                    color: declared != null ? kCardClubGreen : Colors.white54,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  turnText,
+                  style: const TextStyle(
+                    color: kCardClubGreen,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  _mode3TableExpanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: Colors.white60,
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
+        ),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          height: _mode3TableExpanded
+              ? (constraints.maxHeight * 0.42).clamp(150.0, 300.0)
+              : 0.0,
+          child: _mode3TableExpanded
+              ? MasterTableView(
+                  publicView: publicView,
+                  gameLog: gameLog,
+                  compact: true,
+                )
+              : const SizedBox.shrink(),
+        ),
+        Expanded(child: _buildHand(playerView, controller)),
+      ],
+    );
+  }
+
+  Widget _buildErrorBanner(String message, BluffGameController controller) {
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFF3A0D0D),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ),
+          GestureDetector(
+            onTap: controller.clearError,
+            child: const Icon(Icons.close, color: Colors.white70, size: 16),
           ),
         ],
       ),
@@ -235,43 +419,6 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
                 ),
               );
             }),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSplitDivider() {
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          _tableExpanded = !_tableExpanded;
-        });
-      },
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        decoration: const BoxDecoration(
-          color: Color(0xFF0E0E0E),
-          border: Border.symmetric(
-            horizontal: BorderSide(color: Color(0xFF262626)),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Icon(
-              _tableExpanded
-                  ? Icons.keyboard_arrow_up
-                  : Icons.keyboard_arrow_down,
-              color: Colors.white54,
-              size: 16,
-            ),
-            const SizedBox(width: 4),
-            Text(
-              _tableExpanded ? 'Collapse Table' : 'Expand Table',
-              style: const TextStyle(color: Colors.white54, fontSize: 11),
-            ),
           ],
         ),
       ),

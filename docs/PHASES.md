@@ -1,7 +1,7 @@
 # CardClub Phases
 
-- **Current Phase:** Phase 3 — Bluff Game UI & Engine Integration
-- **Current Status:** Awaiting sign-off
+- **Current Phase:** Phase 3 — Bluff Game UI & Product Flow (Step A complete — awaiting sign-off)
+- **Current Status:** Awaiting sign-off (Step A) before Step B (Multiplayer Integration)
 
 ## Phase Tracker
 
@@ -10,7 +10,7 @@
 | **0** | Foundation | Repo scaffold, pub workspace, 4 packages, empty app, CI, `AGENTS.md`, ADR-0001, `protocol.md` v1 draft, `PHASES.md` | `dart analyze` and `flutter test` pass in CI on an empty skeleton; docs reviewed by user | Done |
 | **1** | Network spike **[MANUAL]** | Prove local connectivity with throwaway-quality code | 3 Android phones on a phone hotspot: 1 authority + QR, all join by QR, two-way messages, dropped phone rejoins; findings written | Done |
 | **2** | Card & game engine | `card_engine` (deck, shuffle, deal) and complete Bluff game in `game_engine`, no UI/networking | Full simulated Bluff game passes in automated tests; hidden-info tests pass; seeded runs reproducible | Done |
-| **3** | Bluff game UI & integration | Bluff table + hand UI in `apps/cardclub` integrated with `game_engine` via `publicView()` / `viewFor(playerId)` | Playable Bluff UI (table, seats, private hand, selection, Play/Pass/Challenge, challenge reveal, responsive layout) + widget tests | Awaiting sign-off |
+| **3** | Bluff game UI & integration | Step A: Traditional Card UI, Home/Host/Join/Waiting Lobby/Config, Mode 1/2/3 presentation. Step B: Multiplayer transport + BluffEngine integration | Step A visual sign-off on emulator/phone; Step B full multiplayer game between emulator & phone | Step A awaiting sign-off |
 | **4** | Session layer **[MANUAL]** | Lobby, join flow, protocol v1, both transports, reconnect/resume, SQLite save/restore, foreground service | Automated integration tests + **[MANUAL]** real-phone test: drop/rejoin mid-game; host killed & resumed | Not started |
 | **4** | Hand view UI **[MANUAL]** | Card fan, sorting, selecting, playing, animations | Feels like real cards on user's phone; user signs off on feel | Not started |
 | **5** | Table view UI **[MANUAL]** | Public-state renderer: Mode 1 split layout (configurable ratio) and Mode 2 full-screen layout | Both modes playable end-to-end on real phones | Not started |

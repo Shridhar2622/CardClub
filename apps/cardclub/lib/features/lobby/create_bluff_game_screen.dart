@@ -3,15 +3,20 @@ import 'dart:async';
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:cardclub/features/lobby/lobby_models.dart';
 import 'package:game_engine/game_engine.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
-/// Minimal black-and-green Bluff setup screen.
+/// Game configuration screen deriving player count from connected lobby
+/// participants (including host in Mode 1, excluding host in Mode 2).
 class CreateBluffGameScreen extends ConsumerStatefulWidget {
-  /// Creates the Bluff setup screen.
-  const CreateBluffGameScreen({super.key});
+  /// Creates the Bluff game configuration screen.
+  const CreateBluffGameScreen({super.key, this.lobbyParticipants});
+
+  /// Connected lobby participants (if null, uses dev preview seats).
+  final List<LobbyParticipant>? lobbyParticipants;
 
   @override
   ConsumerState<CreateBluffGameScreen> createState() =>
@@ -19,24 +24,37 @@ class CreateBluffGameScreen extends ConsumerStatefulWidget {
 }
 
 class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
-  int _playerCount = 4;
   int _deckCount = 1;
   bool _fixedDistribution = false;
   int _cardsPerPlayer = 8;
   TurnDirection _direction = TurnDirection.clockwise;
   HostingMode _hostingMode = HostingMode.mode1HostPlays;
 
-  List<String> _buildPlayerIds(int count) {
-    return List<String>.generate(count, (i) {
-      if (i < 26) {
-        return String.fromCharCode(65 + i); // A, B, C...
-      }
-      return 'P${i + 1}';
-    }, growable: false);
+  List<String> _effectivePlayerNames() {
+    final participants = widget.lobbyParticipants;
+    if (participants == null) {
+      return _hostingMode == HostingMode.mode1HostPlays
+          ? const <String>['A (Host)', 'B', 'C', 'D']
+          : const <String>['B', 'C', 'D'];
+    }
+    return participants
+        .where((p) => _hostingMode == HostingMode.mode1HostPlays || !p.isHost)
+        .map((p) => p.name)
+        .toList(growable: false);
   }
 
   void _startGame() {
-    final maxCardsPerPlayer = (_deckCount * 52) ~/ _playerCount;
+    final players = _effectivePlayerNames();
+    if (players.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Need at least 2 players to start Bluff.'),
+        ),
+      );
+      return;
+    }
+
+    final maxCardsPerPlayer = (_deckCount * 52) ~/ players.length;
     if (maxCardsPerPlayer < 1) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -48,7 +66,7 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
 
     final resolvedFixed = _cardsPerPlayer.clamp(1, maxCardsPerPlayer);
     final config = BluffConfig(
-      playerIds: _buildPlayerIds(_playerCount),
+      playerIds: players,
       deckCount: _deckCount,
       distribution: _fixedDistribution
           ? FixedCountDistribution(cardsPerPlayer: resolvedFixed)
@@ -58,7 +76,11 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
 
     ref
         .read(bluffControllerProvider.notifier)
-        .startNewGame(config: config, hostingMode: _hostingMode);
+        .startNewGame(
+          config: config,
+          hostingMode: _hostingMode,
+          localViewerId: players.first,
+        );
 
     unawaited(
       Navigator.of(context).pushReplacement(
@@ -69,7 +91,9 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final maxFixed = ((_deckCount * 52) ~/ _playerCount).clamp(1, 52);
+    final players = _effectivePlayerNames();
+    final safeCount = players.length < 2 ? 2 : players.length;
+    final maxFixed = ((_deckCount * 52) ~/ safeCount).clamp(1, 52);
     if (_cardsPerPlayer > maxFixed) {
       _cardsPerPlayer = maxFixed;
     }
@@ -79,27 +103,44 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('Create Bluff Game'),
+        title: const Text('Game Configuration'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          _stepperTile(
-            label: 'Players',
-            value: '$_playerCount',
-            onDecrement: _playerCount > 3
-                ? () => setState(() => _playerCount--)
-                : null,
-            onIncrement: () => setState(() => _playerCount++),
+          _sectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Active Players (${players.length})',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  players.isEmpty
+                      ? 'No non-host players connected yet.'
+                      : players.join(' • '),
+                  style: TextStyle(
+                    color: players.length >= 2
+                        ? kCardClubGreen
+                        : Colors.redAccent,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 10),
-          _stepperTile(
-            label: 'Decks',
-            value: '$_deckCount',
-            onDecrement: _deckCount > 1
-                ? () => setState(() => _deckCount--)
-                : null,
-            onIncrement: () => setState(() => _deckCount++),
+          _sectionCard(
+            child: _stepperRow(
+              label: 'Decks',
+              value: '$_deckCount',
+              onDecrement: _deckCount > 1
+                  ? () => setState(() => _deckCount--)
+                  : null,
+              onIncrement: () => setState(() => _deckCount++),
+            ),
           ),
           const SizedBox(height: 10),
           _sectionCard(
@@ -208,10 +249,12 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
           ),
           const SizedBox(height: 20),
           ElevatedButton(
-            onPressed: _startGame,
+            onPressed: players.length >= 2 ? _startGame : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: kCardClubGreen,
               foregroundColor: Colors.black,
+              disabledBackgroundColor: const Color(0xFF18241C),
+              disabledForegroundColor: Colors.white24,
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
             child: const Text(
@@ -233,22 +276,6 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
         border: Border.all(color: const Color(0xFF262626)),
       ),
       child: child,
-    );
-  }
-
-  Widget _stepperTile({
-    required String label,
-    required String value,
-    VoidCallback? onDecrement,
-    VoidCallback? onIncrement,
-  }) {
-    return _sectionCard(
-      child: _stepperRow(
-        label: label,
-        value: value,
-        onDecrement: onDecrement,
-        onIncrement: onIncrement,
-      ),
     );
   }
 
