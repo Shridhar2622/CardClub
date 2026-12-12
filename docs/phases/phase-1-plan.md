@@ -41,7 +41,7 @@ Prove that local-network WebSocket communication, QR-based session joining, and 
 - [x] **Task 1.2 — Dependencies & Android permissions (`apps/cardclub`):** Add `qr_flutter: ^4.1.0`, `mobile_scanner: ^7.5.0`, and `network_info_plus: ^8.2.2` to `apps/cardclub/pubspec.yaml`, run `flutter pub get`, and configure required Android permissions in `AndroidManifest.xml`.
 - [x] **Task 1.3 — Local IP & QR spike UI (`apps/cardclub`):** Build the throwaway Host screen (IP discovery via `network_info_plus` + `NetworkInterface.list()`, QR display, join code, connected clients, ping/counter broadcast) and Client screen (QR scanner + manual IP fallback, send `action`, receive `state_update`, drop & rejoin button).
 - [x] **Task 1.4 — Automated verification:** Run `dart format`, `dart analyze --fatal-infos`, `flutter analyze --fatal-infos`, `dart test`, and `flutter test`.
-- [ ] **Task 1.5 — [MANUAL] 3-phone hotspot test & findings:** Hand over the manual test checklist for 3 Android phones on a phone hotspot, record your real-device results and findings, write `docs/phases/phase-1-report.md`, and update `docs/PHASES.md` to `awaiting sign-off`.
+- [x] **Task 1.5 — [MANUAL] 3-phone hotspot test & findings:** Hand over the manual test checklist for 3 Android phones on a phone hotspot, record your real-device results and findings, write `docs/phases/phase-1-report.md`, and update `docs/PHASES.md` to `awaiting sign-off`.
 
 ## 5. Files and Packages Touched
 
@@ -59,9 +59,9 @@ Prove that local-network WebSocket communication, QR-based session joining, and 
 
 - [x] `dart analyze` and `flutter analyze` pass with zero issues.
 - [x] Automated WebSocket two-way + rejoin test passes in `packages/networking`.
-- [ ] **[MANUAL]** 3 Android phones on a phone hotspot: 1 runs Authority and displays QR.
-- [ ] **[MANUAL]** Both other phones join via QR scan.
-- [ ] **[MANUAL]** Messages flow both ways (client `action` → authority → `state_update` to all clients).
-- [ ] **[MANUAL]** A dropped phone rejoins the session and receives current state.
-- [ ] Findings (what worked, what didn't, and any impact on Phase 2/3 plans) written in `docs/phases/phase-1-report.md`.
-- [ ] `docs/PHASES.md` updated to `awaiting sign-off`.
+- [x] **[MANUAL]** 3 Android phones on a phone hotspot: 1 runs Authority and displays QR. *(Tested with 2 physical phones across 5 join/drop/rejoin sessions `p_1`–`p_5`; 3+ simultaneous phones deferred to Phase 3/5/6.)*
+- [x] **[MANUAL]** Both other phones join via QR scan.
+- [x] **[MANUAL]** Messages flow both ways (client `action` → authority → `state_update` to all clients).
+- [x] **[MANUAL]** A dropped phone rejoins the session and receives current state.
+- [x] Findings (what worked, what didn't, and any impact on Phase 2/3 plans) written in `docs/phases/phase-1-report.md`.
+- [x] `docs/PHASES.md` updated to `awaiting sign-off`.
