@@ -1,0 +1,82 @@
+# Phase 3 Plan: Bluff Game UI & Engine Integration (Revised)
+
+- **Phase:** 3 — Bluff game UI & engine integration
+- **Status:** Revised Draft — awaiting approval
+- **Branch:** `phase-3-bluff-ui` (branched from `main`)
+
+## 1. Goal
+
+Build the minimal, pure-black (`#000000`) **Bluff** game UI in `apps/cardclub` integrated with the pure-Dart `game_engine` and `shared_models`, supporting both **Mode 1** (Host plays: ~35% table / ~65% hand with expand/collapse) and **Mode 2** (Dedicated Master Table + full-screen Player Hand) using shared UI components and `publicView()` / `viewFor(playerId)` projections.
+
+## 2. Scope
+
+### In Scope
+- **Engine Integration (`apps/cardclub` + `flutter_riverpod: ^3.5.0`):**
+  - Add `flutter_riverpod: ^3.5.0`, `shared_models: any`, and `game_engine: any` to `apps/cardclub/pubspec.yaml`.
+  - `BluffGameController` (`Notifier<BluffControllerState>`) owning `BluffState` and a minimal human-readable `List<String> gameLog`, exposing **only** `BluffPublicView` (`state.publicView()`) to `TableView` and `BluffPlayerView` (`state.viewFor(viewerId)`) to `HandView`.
+  - Local **Create Bluff Game** setup screen (players `>= 3` with no cap at 6, `deckCount`, `EqualAll` / `FixedCount`, `clockwise` / `anticlockwise`, and Mode 1 vs Mode 2 preview choice) plus a **dev/test-only local seat switcher** (clearly marked dev-only; never exposed in real multiplayer).
+- **Master Table — Minimal UI (`features/table_view`):**
+  - Pure black (`#000000`) background, minimal white typography, green (`#22C55E`) active highlights, no avatars, faces, or decorative graphics.
+  - Center simple face-down card stack showing `Pile: <count>` and `Declared: <rank>` (when active).
+  - Player seats around the table showing player name/ID and remaining card count (`A • 6`), with the active turn player highlighted in green.
+  - Prominent turn banner (e.g., `B's Turn`).
+  - Minimal `Game Log` panel showing player-facing events (e.g. `A played 2 card(s) — Declared: A`, `B passed`, challenge outcome, winner).
+  - **No permanent internal engine badges** (`firstPasserId`, `consecutivePasses`, `pendingWinnerPlayerId`, `TurnDirection` are omitted from permanent UI). Contextual challenge summary / winner appears only when relevant.
+- **Player Screen & Declaration Panel (`features/hand_view`):**
+  - Pure black (`#000000`) background, turn status pill (`Your Turn` highlighted in green when active).
+  - **One clean, functional card appearance** (no Classic Light / Classic Dark themes in Phase 3; card identity stays independent of visual rendering so themes can be added in Phase 4).
+  - Tap cards in private hand to multi-select; selected cards turn **green**.
+  - **Declaration Rank Picker:** Displays distinct ranks derived from the player's **entire private hand** (e.g., `[K] [Q] [A] [3] [7]`).
+    - On an empty pile: player selects any rank from their hand options; selected rank turns **green**.
+    - On an active pile: options are still derived from the player's entire hand, with only the already-established `declaredRank` selectable (and `Declaring: <rank>` locked so a player can still bluff even if they do not hold that rank).
+  - Status bar (`Selected: <n> | Declaring: <rank>`) + **Pass**, **Play**, and **Challenge** buttons.
+- **Challenge Result Presentation:**
+  - Public challenge summary (who challenged whom, bluff/truthful, pile collected — zero card identities) appears contextually in the table/log.
+  - `viewFor(viewerId).lastChallengeReveal` shows the revealed card identities **only** on the challenger's private screen until the next play/round starts.
+- **Both Hosting Modes & Responsive Layout:**
+  - **Mode 1 (Host also plays):** Shared `TableView` (top ~35%) + `HandView` (bottom ~65%) on the same phone, with an expand/collapse table toggle.
+  - **Mode 2 (Dedicated Master Table):** Full-screen `TableView` (host) and full-screen `HandView` (player), using the exact same `TableView` and `HandView` components and `BluffGameController`.
+  - `LayoutBuilder` responsive layout adapting cleanly across phone and wider tablet/desktop screens.
+- **Automated Tests:**
+  - Controller unit tests (`BluffGameController`, projection isolation, game log, Mode 1 / Mode 2 state).
+  - Widget tests (minimal black UI, seat counts, card selection turning green, hand-derived rank picker on empty vs active pile, Play/Pass/Challenge gating, challenger-only reveal, Mode 1 & Mode 2 layouts without overflow).
+
+### Out of Scope
+- Classic Light / Classic Dark card themes & custom face-card artwork (parked for Phase 4).
+- Multi-device networking (`LoopbackTransport`, `WebSocketTransport`, QR lobby), SQLite `drift` persistence, foreground service.
+- Custom card-fan physics or drag-to-throw animations.
+- Modifying `shared_models`, `card_engine`, or `game_engine`.
+
+## 3. Tasks
+
+- [x] **Task 3.1 — Dependencies & Controller (`apps/cardclub`):** Add `flutter_riverpod: ^3.5.0`, `shared_models: any`, and `game_engine: any` to `apps/cardclub/pubspec.yaml`. Implement `BluffGameController` (managing `BluffState`, human-readable `gameLog`, and `publicView()` / `viewFor(viewerId)` projections) with unit tests.
+- [x] **Task 3.2 — Functional Card Widget & Player Hand Screen (`features/hand_view`):** Implement one clean, minimal `PlayingCardWidget` (green border/glow when selected), hand-derived distinct-rank `DeclareRankBar` (empty-pile choice vs active-pile locked rank), `Selected | Declaring` bar, **Pass / Play / Challenge** buttons, and challenger-only `lastChallengeReveal` banner.
+- [x] **Task 3.3 — Minimal Master Table (`features/table_view`):** Implement pure-black `#000000` `MasterTableView` with circular/grid seat chips (name + card count, green active-turn highlight), center face-down pile stack (`Pile: N`, `Declared: R`), turn pill, minimal `Game Log`, and contextual challenge/winner banner (without internal engine badges).
+- [x] **Task 3.4 — Mode 1, Mode 2, Setup & Dev Seat Switcher (`apps/cardclub`):** Implement `CreateBluffGameScreen` (players `>= 3`, decks, distribution, direction, Mode 1 vs Mode 2), `BluffGameScreen` supporting Mode 1 (~35%/65% split + expand/collapse) and Mode 2 (full-screen Table / full-screen Hand) via shared components, plus a clearly labeled **dev-only** local seat switcher for testing.
+- [x] **Task 3.5 — Widget Tests & Full Verification:** Write widget tests for both modes, rank picker, card selection, Play/Pass/Challenge, and challenger-only reveal. Run `dart format`, `dart analyze --fatal-infos`, `flutter analyze --fatal-infos`, `flutter test`, and `dart test`. Write `docs/phases/phase-3-report.md` and update `docs/PHASES.md` to `awaiting sign-off`.
+
+## 4. Files and Packages Touched
+
+- `apps/cardclub/pubspec.yaml`
+- `apps/cardclub/lib/main.dart`
+- `apps/cardclub/lib/features/lobby/` (setup screen)
+- `apps/cardclub/lib/features/table_view/` (minimal Master Table)
+- `apps/cardclub/lib/features/hand_view/` (functional card widget, rank picker, hand controls)
+- `apps/cardclub/lib/features/bluff/` (controller & Mode 1 / Mode 2 shell)
+- `apps/cardclub/test/` (controller & widget tests)
+- `docs/phases/phase-3-plan.md`, `docs/phases/phase-3-report.md`, `docs/PHASES.md`
+
+## 5. Risks
+
+1. **Active-pile bluffing when player does not hold `declaredRank`:** Because the Rank Picker derives options from the player's hand, if the active pile is `A` and the player holds no `A`, we lock `Declaring: A` automatically while keeping hand-derived rank buttons non-selectable so the player can still select cards and bluff.
+2. **Mode 1 vertical space on compact phones:** ~35% table / ~65% hand must fit seat counts, pile, turn pill, hand cards, rank chips, and 3 action buttons without overflow; verified with `LayoutBuilder` and compact-screen widget tests.
+
+## 6. Exit Checklist
+
+- [x] Master Table uses `#000000` black background, white typography, green active turn, simple face-down pile, seats + counts, and minimal Game Log—with no permanent internal engine badges.
+- [x] Rank Picker derives distinct ranks from the player's entire private hand; empty pile allows any hand rank; active pile restricts selection to the established `declaredRank` (still allowing bluffs).
+- [x] Single clean card appearance used (Classic Light/Dark themes remain deferred to Phase 4).
+- [x] Both Mode 1 (~35%/65% split + expand/collapse) and Mode 2 (full-screen Table / Hand) work using shared components and `publicView()` / `viewFor(playerId)`.
+- [x] Dev-only local seat switcher is clearly isolated for testing.
+- [x] Controller & widget tests pass; `dart format`, `dart analyze --fatal-infos`, `flutter analyze --fatal-infos`, `flutter test`, and `dart test` all pass.
+- [x] `docs/phases/phase-3-report.md` written and `docs/PHASES.md` updated to `awaiting sign-off`.

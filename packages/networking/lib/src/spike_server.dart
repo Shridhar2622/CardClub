@@ -424,8 +424,12 @@ class SpikeAuthorityServer {
   }
 
   void _sendEnvelope(WebSocket socket, SpikeEnvelope envelope) {
-    if (socket.readyState == WebSocket.open) {
-      socket.add(jsonEncode(envelope.toJson()));
+    if (socket.readyState == WebSocket.open && socket.closeCode == null) {
+      try {
+        socket.add(jsonEncode(envelope.toJson()));
+      } on StateError {
+        // Ignore race when client socket is closing concurrently.
+      }
     }
   }
 
