@@ -85,7 +85,11 @@ class BluffSessionAuthority {
 
     HttpServer? server;
     if (bindNetwork) {
-      server = await HttpServer.bind(InternetAddress.anyIPv4, port);
+      server = await HttpServer.bind(
+        InternetAddress.anyIPv4,
+        port,
+        shared: true,
+      );
     }
 
     return BluffSessionAuthority._(
@@ -110,6 +114,9 @@ class BluffSessionAuthority {
 
   /// Bound TCP port (`0` if started without network binding).
   int get port => _httpServer?.port ?? 0;
+
+  /// Bound IP address (`0.0.0.0` when bound to all IPv4 interfaces).
+  String get boundAddress => _httpServer?.address.address ?? 'unbound';
 
   final Map<String, _SessionPlayerRecord> _players =
       <String, _SessionPlayerRecord>{};

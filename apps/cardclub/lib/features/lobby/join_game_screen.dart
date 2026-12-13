@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/waiting_lobby_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -23,6 +24,9 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
     text: 'Player',
   );
   final TextEditingController _ipController = TextEditingController();
+  final TextEditingController _portController = TextEditingController(
+    text: '8765',
+  );
   final TextEditingController _codeController = TextEditingController();
 
   String? _validationError;
@@ -31,6 +35,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
   void dispose() {
     _nameController.dispose();
     _ipController.dispose();
+    _portController.dispose();
     _codeController.dispose();
     super.dispose();
   }
@@ -54,6 +59,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
         throw const FormatException('Incomplete room details in QR code.');
       }
       _ipController.text = ip;
+      _portController.text = '$port';
       _codeController.text = code;
       await _connectAndEnter(hostIp: ip, joinCode: code, port: port);
     } on Object {
@@ -83,8 +89,9 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
       return;
     }
 
+    final port = int.tryParse(_portController.text.trim()) ?? 8765;
     setState(() => _validationError = null);
-    await _connectAndEnter(hostIp: ip, joinCode: code, port: 8765);
+    await _connectAndEnter(hostIp: ip, joinCode: code, port: port);
   }
 
   Future<void> _connectAndEnter({
@@ -123,6 +130,52 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: const Text('Join Game'),
+        actions: <Widget>[
+          if (kDebugMode && session.diagnostics.isNotEmpty)
+            IconButton(
+              tooltip: 'Connection Diagnostics',
+              icon: const Icon(Icons.bug_report_outlined, size: 20),
+              onPressed: () {
+                unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor: const Color(0xFF121212),
+                      title: const Text('Connection Diagnostics'),
+                      content: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: session.diagnostics
+                              .map(
+                                (d) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    '${d.ok ? "PASS" : "FAIL"} [${d.stage.name}]: ${d.detail}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: d.ok
+                                          ? kCardClubGreen
+                                          : Colors.redAccent,
+                                    ),
+                                  ),
+                                ),
+                              )
+                              .toList(growable: false),
+                        ),
+                      ),
+                      actions: <Widget>[
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -197,6 +250,23 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
             style: const TextStyle(color: Colors.white),
             decoration: const InputDecoration(
               labelText: 'Host IP (e.g. 192.168.43.1)',
+              labelStyle: TextStyle(color: Colors.white60),
+              enabledBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: Color(0xFF333333)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: kCardClubGreen),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _portController,
+            enabled: !session.isBusy,
+            keyboardType: TextInputType.number,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(
+              labelText: 'Port (default 8765)',
               labelStyle: TextStyle(color: Colors.white60),
               enabledBorder: OutlineInputBorder(
                 borderSide: BorderSide(color: Color(0xFF333333)),

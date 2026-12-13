@@ -140,7 +140,7 @@ class WebSocketTransport implements GameTransport {
   static Future<WebSocketTransport> connect({
     required String host,
     required int port,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 8),
   }) async {
     // Closed by WebSocketTransport.close().
     // ignore: close_sinks

@@ -1,8 +1,39 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:game_engine/game_engine.dart';
 import 'package:networking/src/game_transport.dart';
 import 'package:shared_models/shared_models.dart';
+
+/// Diagnostic stages for connection & join lifecycle.
+enum ConnectionStage {
+  hostDiscovery,
+  tcpConnect,
+  webSocketHandshake,
+  joinSend,
+  joinAck,
+  sessionRegistration,
+  lobbyUpdateReceived,
+}
+
+/// Single diagnostic log entry recorded during [BluffSessionClient.connect].
+class ConnectionDiagnosticEntry {
+  /// Creates a diagnostic entry.
+  const ConnectionDiagnosticEntry({
+    required this.stage,
+    required this.ok,
+    required this.detail,
+  });
+
+  /// Stage name.
+  final ConnectionStage stage;
+
+  /// Whether this stage succeeded.
+  final bool ok;
+
+  /// Human/debug detail or underlying exception.
+  final String detail;
+}
 
 /// Snapshot emitted by [BluffSessionClient] to update UI layers.
 class BluffClientSnapshot {
@@ -18,6 +49,7 @@ class BluffClientSnapshot {
     required this.publicView,
     required this.privateView,
     required this.gameLog,
+    this.diagnostics = const <ConnectionDiagnosticEntry>[],
     this.errorMessage,
   });
 
@@ -51,6 +83,9 @@ class BluffClientSnapshot {
   /// Human-readable game log.
   final List<String> gameLog;
 
+  /// Connection-stage diagnostic entries.
+  final List<ConnectionDiagnosticEntry> diagnostics;
+
   /// Latest error message from authority or transport.
   final String? errorMessage;
 
@@ -66,6 +101,7 @@ class BluffClientSnapshot {
     BluffPublicView? publicView,
     BluffPlayerView? privateView,
     List<String>? gameLog,
+    List<ConnectionDiagnosticEntry>? diagnostics,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -80,6 +116,7 @@ class BluffClientSnapshot {
       publicView: publicView ?? this.publicView,
       privateView: privateView ?? this.privateView,
       gameLog: gameLog ?? this.gameLog,
+      diagnostics: diagnostics ?? this.diagnostics,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -163,19 +200,82 @@ class BluffSessionClient {
       );
     }
 
-    final resolvedTransport = transport ??
-        await WebSocketTransport.connect(
-          host: host!,
+    final diag = <ConnectionDiagnosticEntry>[];
+    void recordDiag(ConnectionStage stage, bool ok, String detail) {
+      diag.add(ConnectionDiagnosticEntry(stage: stage, ok: ok, detail: detail));
+      _emit(_snapshot.copyWith(diagnostics: List.unmodifiable(diag)));
+    }
+
+    final GameTransport resolvedTransport;
+    if (transport != null) {
+      recordDiag(
+        ConnectionStage.hostDiscovery,
+        true,
+        'Using LoopbackTransport (in-memory)',
+      );
+      resolvedTransport = transport;
+    } else {
+      final targetHost = host ?? '';
+      recordDiag(
+        ConnectionStage.hostDiscovery,
+        targetHost.isNotEmpty,
+        'Target ws://$targetHost:$port (code: $joinCode)',
+      );
+
+      try {
+        final probe = await Socket.connect(
+          targetHost,
+          port,
+          timeout: timeout,
+        );
+        await probe.close();
+        recordDiag(
+          ConnectionStage.tcpConnect,
+          true,
+          'TCP reachable at $targetHost:$port',
+        );
+      } on Object catch (e) {
+        recordDiag(
+          ConnectionStage.tcpConnect,
+          false,
+          'TCP connect failed: $e',
+        );
+        rethrow;
+      }
+
+      try {
+        resolvedTransport = await WebSocketTransport.connect(
+          host: targetHost,
           port: port,
           timeout: timeout,
         );
+        recordDiag(
+          ConnectionStage.webSocketHandshake,
+          true,
+          'WebSocket upgraded at ws://$targetHost:$port',
+        );
+      } on Object catch (e) {
+        recordDiag(
+          ConnectionStage.webSocketHandshake,
+          false,
+          'WebSocket handshake failed: $e',
+        );
+        rethrow;
+      }
+    }
     _transport = resolvedTransport;
 
     final joinedCompleter = Completer<void>();
+    final lobbyCompleter = Completer<void>();
 
     _incomingSub = resolvedTransport.incoming.listen((envelope) {
       switch (envelope.type) {
         case 'joined':
+          recordDiag(
+            ConnectionStage.joinAck,
+            true,
+            'Received joined (playerId=${envelope.playerId})',
+          );
           _emit(
             _snapshot.copyWith(
               connected: true,
@@ -184,6 +284,11 @@ class BluffSessionClient {
               reconnectToken: envelope.payload['reconnectToken'] as String?,
               clearError: true,
             ),
+          );
+          recordDiag(
+            ConnectionStage.sessionRegistration,
+            true,
+            'Registered sessionId=${envelope.sessionId}, playerId=${envelope.playerId}',
           );
           if (!joinedCompleter.isCompleted) {
             joinedCompleter.complete();
@@ -201,6 +306,14 @@ class BluffSessionClient {
                 gameStarted: lobby.gameStarted,
               ),
             );
+            recordDiag(
+              ConnectionStage.lobbyUpdateReceived,
+              true,
+              'Lobby v${lobby.version}: ${lobby.players.length} player(s)',
+            );
+            if (!lobbyCompleter.isCompleted) {
+              lobbyCompleter.complete();
+            }
           }
         case 'config_update':
           final config = BluffSessionConfig.fromJson(envelope.payload);
@@ -239,6 +352,7 @@ class BluffSessionClient {
               envelope.payload['message'] as String? ?? 'Action rejected.';
           _emit(_snapshot.copyWith(errorMessage: message));
           if (!joinedCompleter.isCompleted) {
+            recordDiag(ConnectionStage.joinAck, false, 'Rejected: $message');
             joinedCompleter.completeError(StateError(message));
           }
       }
@@ -254,22 +368,33 @@ class BluffSessionClient {
     });
 
     _clientSeq++;
-    await resolvedTransport.send(
-      ProtocolEnvelope(
-        type: 'join',
-        seq: _clientSeq,
-        sessionId: _snapshot.sessionId,
-        playerId: _snapshot.playerId,
-        payload: <String, dynamic>{
-          'playerName': playerName,
-          'joinCode': joinCode,
-          if (_snapshot.reconnectToken != null)
-            'reconnectToken': _snapshot.reconnectToken,
-        },
-      ),
-    );
+    try {
+      await resolvedTransport.send(
+        ProtocolEnvelope(
+          type: 'join',
+          seq: _clientSeq,
+          sessionId: _snapshot.sessionId,
+          playerId: _snapshot.playerId,
+          payload: <String, dynamic>{
+            'playerName': playerName,
+            'joinCode': joinCode,
+            if (_snapshot.reconnectToken != null)
+              'reconnectToken': _snapshot.reconnectToken,
+          },
+        ),
+      );
+      recordDiag(
+        ConnectionStage.joinSend,
+        true,
+        'Sent join envelope (seq=$_clientSeq)',
+      );
+    } on Object catch (e) {
+      recordDiag(ConnectionStage.joinSend, false, 'Send join failed: $e');
+      rethrow;
+    }
 
     await joinedCompleter.future.timeout(timeout);
+    await lobbyCompleter.future.timeout(timeout);
   }
 
   /// Sends a Bluff [action] to the authority.

@@ -13,10 +13,12 @@ class SessionUiState {
   const SessionUiState({
     this.isHost = false,
     this.isBusy = false,
-    this.hostIps = const <String>[],
+    this.hostIps = const <LocalIpCandidate>[],
     this.selectedHostIp,
+    this.boundAddress = 'unbound',
     this.port = 8765,
     this.snapshot,
+    this.diagnostics = const <ConnectionDiagnosticEntry>[],
     this.localError,
   });
 
@@ -26,17 +28,23 @@ class SessionUiState {
   /// Whether a network operation (starting/joining) is in progress.
   final bool isBusy;
 
-  /// Candidate local IPv4 addresses on the host.
-  final List<String> hostIps;
+  /// Candidate local IPv4 addresses on the host with interface names.
+  final List<LocalIpCandidate> hostIps;
 
   /// Selected IPv4 address encoded in the host QR code.
   final String? selectedHostIp;
+
+  /// Actual bound server address (`0.0.0.0` on host).
+  final String boundAddress;
 
   /// Bound TCP port.
   final int port;
 
   /// Latest authoritative client snapshot (both Host loopback and remote joiners).
   final BluffClientSnapshot? snapshot;
+
+  /// Connection-stage diagnostics from the latest attempt.
+  final List<ConnectionDiagnosticEntry> diagnostics;
 
   /// Player-facing connection or validation error.
   final String? localError;
@@ -45,10 +53,12 @@ class SessionUiState {
   SessionUiState copyWith({
     bool? isHost,
     bool? isBusy,
-    List<String>? hostIps,
+    List<LocalIpCandidate>? hostIps,
     String? selectedHostIp,
+    String? boundAddress,
     int? port,
     BluffClientSnapshot? snapshot,
+    List<ConnectionDiagnosticEntry>? diagnostics,
     String? localError,
     bool clearError = false,
   }) {
@@ -57,8 +67,10 @@ class SessionUiState {
       isBusy: isBusy ?? this.isBusy,
       hostIps: hostIps ?? this.hostIps,
       selectedHostIp: selectedHostIp ?? this.selectedHostIp,
+      boundAddress: boundAddress ?? this.boundAddress,
       port: port ?? this.port,
       snapshot: snapshot ?? this.snapshot,
+      diagnostics: diagnostics ?? this.diagnostics,
       localError: clearError ? null : (localError ?? this.localError),
     );
   }
@@ -89,7 +101,7 @@ class SessionController extends Notifier<SessionUiState> {
     state = const SessionUiState(isHost: true, isBusy: true);
 
     try {
-      final ips = await discoverLocalIpv4Addresses();
+      final ips = await discoverLocalIpCandidates();
       BluffSessionAuthority authority;
       try {
         authority = await BluffSessionAuthority.start(
@@ -126,9 +138,11 @@ class SessionController extends Notifier<SessionUiState> {
         isHost: true,
         isBusy: false,
         hostIps: ips,
-        selectedHostIp: ips.isNotEmpty ? ips.first : null,
+        selectedHostIp: ips.isNotEmpty ? ips.first.ip : null,
+        boundAddress: authority.boundAddress,
         port: authority.port,
         snapshot: client.currentSnapshot,
+        diagnostics: client.currentSnapshot.diagnostics,
       );
     } on Object catch (e) {
       await _cleanup();
@@ -164,47 +178,64 @@ class SessionController extends Notifier<SessionUiState> {
       );
       _client = client;
       _clientSub = client.snapshots.listen((snap) {
-        state = state.copyWith(snapshot: snap);
+        state = state.copyWith(snapshot: snap, diagnostics: snap.diagnostics);
       });
 
-      await client.connect(timeout: const Duration(seconds: 5));
+      await client.connect(timeout: const Duration(seconds: 8));
       state = state.copyWith(
         isBusy: false,
         snapshot: client.currentSnapshot,
+        diagnostics: client.currentSnapshot.diagnostics,
         clearError: true,
       );
       return true;
     } on TimeoutException {
+      final diag =
+          _client?.currentSnapshot.diagnostics ??
+          const <ConnectionDiagnosticEntry>[];
       await _cleanup();
       state = SessionUiState(
         isHost: false,
         isBusy: false,
+        diagnostics: diag,
         localError:
             'Could not reach host at $hostIp:$port (timed out). Make sure both devices are on the same hotspot or Wi-Fi.',
       );
       return false;
     } on SocketException catch (e) {
+      final diag =
+          _client?.currentSnapshot.diagnostics ??
+          const <ConnectionDiagnosticEntry>[];
       await _cleanup();
       state = SessionUiState(
         isHost: false,
         isBusy: false,
+        diagnostics: diag,
         localError:
             'Host unreachable at $hostIp:$port (${e.message}). Check the Host IP and hotspot connection.',
       );
       return false;
     } on StateError catch (e) {
+      final diag =
+          _client?.currentSnapshot.diagnostics ??
+          const <ConnectionDiagnosticEntry>[];
       await _cleanup();
       state = SessionUiState(
         isHost: false,
         isBusy: false,
+        diagnostics: diag,
         localError: e.message,
       );
       return false;
     } on Object catch (e) {
+      final diag =
+          _client?.currentSnapshot.diagnostics ??
+          const <ConnectionDiagnosticEntry>[];
       await _cleanup();
       state = SessionUiState(
         isHost: false,
         isBusy: false,
+        diagnostics: diag,
         localError: 'Failed to join session: $e',
       );
       return false;
@@ -217,7 +248,7 @@ class SessionController extends Notifier<SessionUiState> {
     if (client == null) return;
     state = state.copyWith(isBusy: true, clearError: true);
     try {
-      await client.connect(timeout: const Duration(seconds: 5));
+      await client.connect(timeout: const Duration(seconds: 8));
       state = state.copyWith(
         isBusy: false,
         snapshot: client.currentSnapshot,

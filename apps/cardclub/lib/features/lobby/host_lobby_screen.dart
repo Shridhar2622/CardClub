@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -90,6 +91,59 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
             onPressed: _cancelHosting,
           ),
           actions: <Widget>[
+            if (kDebugMode && lobby != null)
+              IconButton(
+                tooltip: 'Host Diagnostics',
+                icon: const Icon(Icons.bug_report_outlined, size: 20),
+                onPressed: () {
+                  unawaited(
+                    showDialog<void>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        backgroundColor: const Color(0xFF121212),
+                        title: const Text('Host Diagnostics'),
+                        content: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Text(
+                                'Bound: ${session.boundAddress}:${session.port}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'QR: $qrPayload',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Interfaces:',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              ...session.hostIps.map(
+                                (c) => Text(
+                                  '• ${c.interfaceName}: ${c.ip} [${c.category}] (loop=${c.isLoopback}, linkLocal=${c.isLinkLocal})',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        actions: <Widget>[
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            child: const Text('Close'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
             TextButton(
               onPressed: _cancelHosting,
               child: const Text(
@@ -164,10 +218,22 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                         const SizedBox(height: 10),
                         if (ip != null)
                           Text(
-                            'Host IP: $ip',
+                            'Host: $ip:${session.port}',
                             style: const TextStyle(
                               color: Colors.white70,
                               fontSize: 13,
+                            ),
+                          ),
+                        if (ip != null && ip.startsWith('10.0.2.'))
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Emulator NAT IP (10.0.2.x) cannot be reached by a physical phone directly. Host on the physical phone instead, or run: adb forward tcp:8765 tcp:8765',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.amberAccent,
+                                fontSize: 11,
+                              ),
                             ),
                           ),
                         if (session.hostIps.length > 1) ...<Widget>[
@@ -179,17 +245,19 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                             children: session.hostIps
                                 .map(
                                   (candidate) => ChoiceChip(
-                                    label: Text(candidate),
-                                    selected: candidate == ip,
+                                    label: Text(
+                                      '${candidate.interfaceName}: ${candidate.ip}',
+                                    ),
+                                    selected: candidate.ip == ip,
                                     selectedColor: const Color(0xFF0A2414),
                                     labelStyle: TextStyle(
-                                      color: candidate == ip
+                                      color: candidate.ip == ip
                                           ? kCardClubGreen
                                           : Colors.white70,
                                       fontSize: 12,
                                     ),
                                     onSelected: (_) =>
-                                        controller.selectHostIp(candidate),
+                                        controller.selectHostIp(candidate.ip),
                                   ),
                                 )
                                 .toList(growable: false),

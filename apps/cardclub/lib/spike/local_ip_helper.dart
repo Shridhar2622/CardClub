@@ -2,15 +2,56 @@ import 'dart:io';
 
 import 'package:network_info_plus/network_info_plus.dart';
 
-/// Discovers candidate local IPv4 addresses, prioritizing hotspot/Wi-Fi
-/// interfaces over cellular (`rmnet`), VPN (`tun`), or emulator NAT (`10.0.2.`).
-Future<List<String>> discoverLocalIpv4Addresses() async {
-  final scored = <String, int>{};
+/// Candidate local IPv4 address paired with interface diagnostics.
+class LocalIpCandidate {
+  /// Creates a local IP candidate.
+  const LocalIpCandidate({
+    required this.ip,
+    required this.interfaceName,
+    required this.isLoopback,
+    required this.isLinkLocal,
+    required this.category,
+  });
+
+  /// IPv4 address string.
+  final String ip;
+
+  /// OS network interface name (e.g. `wlan0`, `ap0`, `rmnet_data0`).
+  final String interfaceName;
+
+  /// Whether the address is loopback (`127.x.x.x`).
+  final bool isLoopback;
+
+  /// Whether the address is link-local (`169.254.x.x`).
+  final bool isLinkLocal;
+
+  /// Interface classification (`hotspot_wifi`, `cellular`, `vpn`, `emulator_nat`, `other`).
+  final String category;
+
+  /// Whether this IP is the standard Android emulator NAT address (`10.0.2.x`).
+  bool get isEmulatorNat => ip.startsWith('10.0.2.');
+}
+
+/// Discovers candidate local IPv4 addresses with full interface diagnostics,
+/// prioritizing hotspot/Wi-Fi interfaces over cellular (`rmnet`), VPN (`tun`),
+/// or emulator NAT (`10.0.2.`).
+Future<List<LocalIpCandidate>> discoverLocalIpCandidates() async {
+  final byIp = <String, _ScoredCandidate>{};
 
   try {
     final wifiIp = await NetworkInfo().getWifiIP();
     if (wifiIp != null && wifiIp.isNotEmpty && !wifiIp.startsWith('127.')) {
-      scored[wifiIp] = _scoreCandidate(ip: wifiIp, interfaceName: 'wifi') + 10;
+      final category = _classifyInterface(ip: wifiIp, interfaceName: 'wifi');
+      byIp[wifiIp] = _ScoredCandidate(
+        candidate: LocalIpCandidate(
+          ip: wifiIp,
+          interfaceName: 'wifi',
+          isLoopback: false,
+          isLinkLocal: wifiIp.startsWith('169.254.'),
+          category: category,
+        ),
+        score: _scoreCandidate(ip: wifiIp, interfaceName: 'wifi') + 10,
+      );
     }
   } on Object {
     // Ignore platform errors and fall back to NetworkInterface.list.
@@ -19,17 +60,27 @@ Future<List<String>> discoverLocalIpv4Addresses() async {
   try {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
-      includeLinkLocal: false,
+      includeLinkLocal: true,
     );
     for (final iface in interfaces) {
       final ifaceName = iface.name.toLowerCase();
       for (final addr in iface.addresses) {
         final ip = addr.address;
-        if (!addr.isLoopback && !ip.startsWith('127.')) {
+        if (!addr.isLoopback && !addr.isLinkLocal && !ip.startsWith('127.')) {
+          final category = _classifyInterface(ip: ip, interfaceName: ifaceName);
           final score = _scoreCandidate(ip: ip, interfaceName: ifaceName);
-          final prev = scored[ip];
-          if (prev == null || score > prev) {
-            scored[ip] = score;
+          final prev = byIp[ip];
+          if (prev == null || score >= prev.score) {
+            byIp[ip] = _ScoredCandidate(
+              candidate: LocalIpCandidate(
+                ip: ip,
+                interfaceName: iface.name,
+                isLoopback: addr.isLoopback,
+                isLinkLocal: addr.isLinkLocal,
+                category: category,
+              ),
+              score: score,
+            );
           }
         }
       }
@@ -38,15 +89,44 @@ Future<List<String>> discoverLocalIpv4Addresses() async {
     // Ignore interface enumeration errors.
   }
 
-  final sorted = scored.keys.toList(growable: false)
-    ..sort((a, b) => scored[b]!.compareTo(scored[a]!));
-  return sorted;
+  final sorted = byIp.values.toList(growable: false)
+    ..sort((a, b) => b.score.compareTo(a.score));
+  return sorted.map((e) => e.candidate).toList(growable: false);
+}
+
+/// Convenience helper returning just the sorted IP strings.
+Future<List<String>> discoverLocalIpv4Addresses() async {
+  final candidates = await discoverLocalIpCandidates();
+  return candidates.map((c) => c.ip).toList(growable: false);
+}
+
+class _ScoredCandidate {
+  const _ScoredCandidate({required this.candidate, required this.score});
+
+  final LocalIpCandidate candidate;
+  final int score;
+}
+
+String _classifyInterface({required String ip, required String interfaceName}) {
+  if (ip.startsWith('10.0.2.')) return 'emulator_nat';
+  if (interfaceName.contains('rmnet') || interfaceName.contains('ccmni')) {
+    return 'cellular';
+  }
+  if (interfaceName.contains('tun') || interfaceName.contains('ppp')) {
+    return 'vpn';
+  }
+  if (interfaceName.contains('ap') ||
+      interfaceName.contains('wlan') ||
+      interfaceName.contains('wifi') ||
+      interfaceName.contains('en')) {
+    return 'hotspot_wifi';
+  }
+  return 'other';
 }
 
 int _scoreCandidate({required String ip, required String interfaceName}) {
   var score = 0;
 
-  // Prefer typical Wi-Fi / hotspot interface names
   if (interfaceName.contains('ap') ||
       interfaceName.contains('wlan') ||
       interfaceName.contains('wifi') ||
@@ -54,7 +134,6 @@ int _scoreCandidate({required String ip, required String interfaceName}) {
     score += 20;
   }
 
-  // Deprioritize cellular / VPN / emulator NAT
   if (interfaceName.contains('rmnet') ||
       interfaceName.contains('ccmni') ||
       interfaceName.contains('tun') ||

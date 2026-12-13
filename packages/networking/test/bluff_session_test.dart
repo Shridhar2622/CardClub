@@ -371,4 +371,44 @@ void main() {
       throwsA(isA<TimeoutException>()),
     );
   });
+
+  test(
+    'authority exposes 0.0.0.0 boundAddress and client records all 7 diagnostic stages',
+    () async {
+      final authority = await BluffSessionAuthority.start(
+        port: 0,
+        hostName: 'Host',
+        joinCode: '5555',
+      );
+      addTearDown(authority.close);
+
+      expect(authority.boundAddress, equals('0.0.0.0'));
+      expect(authority.port, greaterThan(0));
+
+      final client = BluffSessionClient(
+        host: '127.0.0.1',
+        port: authority.port,
+        playerName: 'Tester',
+        joinCode: '5555',
+      );
+      addTearDown(client.dispose);
+      await client.connect();
+
+      final stages =
+          client.currentSnapshot.diagnostics.map((d) => d.stage).toList();
+      expect(
+        stages,
+        equals(<ConnectionStage>[
+          ConnectionStage.hostDiscovery,
+          ConnectionStage.tcpConnect,
+          ConnectionStage.webSocketHandshake,
+          ConnectionStage.joinSend,
+          ConnectionStage.joinAck,
+          ConnectionStage.sessionRegistration,
+          ConnectionStage.lobbyUpdateReceived,
+        ]),
+      );
+      expect(client.currentSnapshot.diagnostics.every((d) => d.ok), isTrue);
+    },
+  );
 }
