@@ -1,0 +1,222 @@
+import 'package:cardclub/features/hand_view/curved_hand_surface.dart';
+import 'package:cardclub/features/hand_view/playing_card_widget.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_models/shared_models.dart';
+
+PlayingCard _card(String id, Suit suit, Rank rank) =>
+    PlayingCard(cardId: id, suit: suit, rank: rank);
+
+List<PlayingCard> _sampleGroupedHand() => <PlayingCard>[
+  _card('k1', Suit.spades, Rank.king),
+  _card('k2', Suit.hearts, Rank.king),
+  _card('q1', Suit.spades, Rank.queen),
+  _card('q2', Suit.hearts, Rank.queen),
+  _card('q3', Suit.diamonds, Rank.queen),
+  _card('a1', Suit.clubs, Rank.ace),
+  _card('3a', Suit.hearts, Rank.three),
+  _card('3b', Suit.spades, Rank.three),
+  _card('7a', Suit.diamonds, Rank.seven),
+  _card('7b', Suit.clubs, Rank.seven),
+];
+
+void main() {
+  group('CurvedHandSurface pure grouping & layout', () {
+    test('groups by rank, preserves unique cardIds, and caps at 13 groups', () {
+      final hand = _sampleGroupedHand();
+      final groups = groupHandByRank(hand, const <String>{});
+
+      expect(groups.length, 5);
+      expect(groups.map((g) => g.rank).toList(), <Rank>[
+        Rank.ace,
+        Rank.three,
+        Rank.seven,
+        Rank.queen,
+        Rank.king,
+      ]);
+      expect(groups[0].count, 1); // Ace
+      expect(groups[3].count, 3); // Queen
+      expect(groups[4].count, 2); // King
+
+      // Multi-deck 104 cards -> <= 13 rank groups, all unique cardIds preserved.
+      final twoDecks = <PlayingCard>[
+        for (var d = 0; d < 2; d++)
+          for (final s in Suit.values)
+            for (final r in Rank.values)
+              _card('d${d}_${s.name}_${r.name}', s, r),
+      ];
+      final largeGroups = groupHandByRank(twoDecks, const <String>{});
+      expect(largeGroups.length, 13);
+      expect(largeGroups.fold<int>(0, (sum, g) => sum + g.count), 104);
+    });
+  });
+
+  group('CurvedHandSurface widget interactions & animations', () {
+    testWidgets(
+      'badges show only for count > 1, support > 9, and stay unclipped',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        // 12 Aces + 1 King.
+        final hand = <PlayingCard>[
+          for (var i = 0; i < 12; i++)
+            _card('a$i', Suit.values[i % 4], Rank.ace),
+          _card('k1', Suit.spades, Rank.king),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              backgroundColor: Colors.black,
+              body: CurvedHandSurface(
+                hand: hand,
+                selectedCardIds: const <String>{},
+                onSelectionChanged: (_) {},
+              ),
+            ),
+          ),
+        );
+
+        expect(find.byType(CardQuantityBadge), findsOneWidget);
+        expect(find.text('12'), findsOneWidget);
+        expect(find.text('1'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'stack expansion, individual deselection, regrouping, multi-rank, and Clear',
+      (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final hand = _sampleGroupedHand();
+        var selected = <String>{};
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              backgroundColor: Colors.black,
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  return CurvedHandSurface(
+                    hand: hand,
+                    selectedCardIds: selected,
+                    onSelectionChanged: (next) =>
+                        setState(() => selected = next),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        // Initially 5 rank stacks, badges: 2 (three), 2 (seven), 3 (queen), 2 (king).
+        expect(find.byType(PlayingCardWidget), findsNWidgets(5));
+        expect(find.text('3'), findsOneWidget);
+        expect(find.text('Clear'), findsNothing);
+
+        // Tap Queen stack (4th lower stack: A, 3, 7, Q, K).
+        await tester.tap(find.byType(PlayingCardWidget).at(3));
+        await tester.pumpAndSettle();
+
+        // All 3 Queens are now selected in the upper fan; 4 lower stacks remain.
+        expect(selected, <String>{'q1', 'q2', 'q3'});
+        expect(find.text('3'), findsNothing);
+        expect(find.text('Clear'), findsOneWidget);
+        expect(find.byType(PlayingCardWidget), findsNWidgets(7));
+
+        // Deselect 1st raised Queen -> 2 selected, 1 unselected Queen in lower fan (no badge).
+        final upperQueen = find.byWidgetPredicate(
+          (w) => w is PlayingCardWidget && w.isSelected,
+        );
+        await tester.tap(upperQueen.first);
+        await tester.pumpAndSettle();
+        expect(selected.length, 2);
+
+        // Deselect 2nd raised Queen -> 1 selected, 2 unselected Queens merged with badge '2'.
+        await tester.tap(upperQueen.first);
+        await tester.pumpAndSettle();
+        expect(selected.length, 1);
+
+        // Deselect final raised Queen -> all 3 Queens back in lower stack with badge '3'.
+        await tester.tap(upperQueen.first);
+        await tester.pumpAndSettle();
+        expect(selected, isEmpty);
+        expect(find.text('3'), findsOneWidget);
+        expect(find.text('Clear'), findsNothing);
+
+        // Multi-rank selection: tap Ace (single card) and King stack (2 cards).
+        await tester.tap(find.byType(PlayingCardWidget).first);
+        await tester.pumpAndSettle();
+        // Now Ace is in upper fan; lower stacks are 3, 7, Q, K -> King is last.
+        final lowerKing = find.byWidgetPredicate(
+          (w) => w is PlayingCardWidget && !w.isSelected,
+        );
+        await tester.tap(lowerKing.last);
+        await tester.pumpAndSettle();
+        expect(selected, <String>{'a1', 'k1', 'k2'});
+
+        // Tap Clear -> returns all selected cards cleanly.
+        await tester.tap(find.text('Clear'));
+        await tester.pumpAndSettle();
+        expect(selected, isEmpty);
+        expect(find.byType(PlayingCardWidget), findsNWidgets(5));
+      },
+    );
+
+    testWidgets(
+      'rapid repeated tapping and 104-card multi-deck hand render without overflow or duplicates',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 720);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final twoDecks = <PlayingCard>[
+          for (var d = 0; d < 2; d++)
+            for (final s in Suit.values)
+              for (final r in Rank.values)
+                _card('d${d}_${s.name}_${r.name}', s, r),
+        ];
+        var selected = <String>{};
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              backgroundColor: Colors.black,
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  return CurvedHandSurface(
+                    hand: twoDecks,
+                    selectedCardIds: selected,
+                    onSelectionChanged: (next) =>
+                        setState(() => selected = next),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        // 13 rank stacks with badge '8' on each.
+        expect(find.text('8'), findsNWidgets(13));
+
+        // Rapidly tap exposed left strip of first stack, tap Clear mid-flight, then tap again.
+        final firstLeftStrip =
+            tester.getTopLeft(find.byType(PlayingCardWidget).first) +
+            const Offset(10, 20);
+        await tester.tapAt(firstLeftStrip);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tap(find.text('Clear'));
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tapAt(firstLeftStrip);
+        await tester.pumpAndSettle();
+
+        expect(selected.length, 8);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}

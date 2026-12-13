@@ -52,6 +52,8 @@ class PlayingCardWidget extends StatefulWidget {
     this.onTap,
     this.width = 70.0,
     this.compact = false,
+    this.liftOnSelect = true,
+    this.minimalHighlight = false,
   });
 
   /// Card identity to render.
@@ -68,6 +70,12 @@ class PlayingCardWidget extends StatefulWidget {
 
   /// Compact sizing for challenge-reveal strips.
   final bool compact;
+
+  /// Whether selecting the card applies an internal `-8px` Y offset.
+  final bool liftOnSelect;
+
+  /// Uses a thin green border without glow when `true`.
+  final bool minimalHighlight;
 
   @override
   State<PlayingCardWidget> createState() => _PlayingCardWidgetState();
@@ -122,14 +130,14 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOut,
-        transform: widget.isSelected
+        transform: (widget.isSelected && widget.liftOnSelect)
             ? Matrix4.translationValues(0, -8, 0)
             : Matrix4.identity(),
         width: resolvedWidth,
         height: resolvedHeight,
         decoration: BoxDecoration(
           borderRadius: radius,
-          boxShadow: widget.isSelected
+          boxShadow: (widget.isSelected && !widget.minimalHighlight)
               ? <BoxShadow>[
                   BoxShadow(
                     color: kCardClubGreen.withValues(alpha: 0.5),
@@ -149,8 +157,10 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
           fit: StackFit.expand,
           children: <Widget>[
             if (_sheet != null)
-              CustomPaint(
-                painter: CardSpritePainter(sheet: _sheet!, srcRect: srcRect),
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: CardSpritePainter(sheet: _sheet!, srcRect: srcRect),
+                ),
               )
             else
               _buildFallbackCard(radius),
@@ -159,8 +169,13 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     borderRadius: radius,
-                    color: kCardClubGreen.withValues(alpha: 0.14),
-                    border: Border.all(color: kCardClubGreen, width: 2.6),
+                    color: kCardClubGreen.withValues(
+                      alpha: widget.minimalHighlight ? 0.08 : 0.14,
+                    ),
+                    border: Border.all(
+                      color: kCardClubGreen,
+                      width: widget.minimalHighlight ? 1.8 : 2.6,
+                    ),
                   ),
                 ),
               ),

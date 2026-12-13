@@ -154,8 +154,11 @@ void main() {
       await tester.pump();
       expect(find.text('Selected: 1'), findsOneWidget);
 
-      // Horizontal scroll in hand works cleanly without overflow
-      await tester.drag(find.byType(ListView), const Offset(-400, 0));
+      // Horizontal scroll in curved hand works cleanly without overflow
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(-400, 0),
+      );
       await tester.pump();
     },
   );

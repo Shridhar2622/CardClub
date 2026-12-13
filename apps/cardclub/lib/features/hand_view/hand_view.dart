@@ -1,5 +1,5 @@
 import 'package:cardclub/features/bluff/card_formatters.dart';
-import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
+import 'package:cardclub/features/hand_view/curved_hand_surface.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
@@ -215,49 +215,15 @@ class _HandViewState extends State<HandView> {
   }
 
   Widget _buildHandCards(List<PlayingCard> hand) {
-    if (hand.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 20),
-        child: Center(
-          child: Text(
-            'No cards in hand',
-            style: TextStyle(color: Colors.white54),
-          ),
-        ),
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cardWidth = (constraints.maxWidth / 5.4).clamp(58.0, 82.0);
-        final cardHeight = cardWidth / CardSpriteAtlas.cardAspectRatio;
-        final listHeight = cardHeight + 16;
-        return SizedBox(
-          height: listHeight,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(top: 10, bottom: 4),
-            itemCount: hand.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final card = hand[index];
-              return PlayingCardWidget(
-                card: card,
-                width: cardWidth,
-                isSelected: _selectedCardIds.contains(card.cardId),
-                onTap: () {
-                  setState(() {
-                    if (_selectedCardIds.contains(card.cardId)) {
-                      _selectedCardIds.remove(card.cardId);
-                    } else {
-                      _selectedCardIds.add(card.cardId);
-                    }
-                  });
-                },
-              );
-            },
-          ),
-        );
+    return CurvedHandSurface(
+      hand: hand,
+      selectedCardIds: _selectedCardIds,
+      onSelectionChanged: (nextSelected) {
+        setState(() {
+          _selectedCardIds
+            ..clear()
+            ..addAll(nextSelected);
+        });
       },
     );
   }

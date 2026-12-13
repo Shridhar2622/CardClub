@@ -92,6 +92,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('A').last);
       await tester.pump();
+      await tester.ensureVisible(find.text('Play'));
       await tester.tap(find.text('Play'));
       await tester.pumpAndSettle();
 
