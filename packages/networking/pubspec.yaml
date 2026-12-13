@@ -8,5 +8,9 @@ environment:
 
 resolution: workspace
 
+dependencies:
+  game_engine: any
+  shared_models: any
+
 dev_dependencies:
   test: ^1.25.0

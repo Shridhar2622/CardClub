@@ -1,29 +1,31 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
-import 'package:cardclub/features/lobby/lobby_models.dart';
 import 'package:cardclub/features/lobby/waiting_lobby_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-/// Join Game screen offering Option A (QR Scan) and Option B (Manual Code + IP).
-class JoinGameScreen extends StatefulWidget {
+/// Join Game screen offering Option A (QR Scan) and Option B (Manual Code + IP),
+/// connecting to the host authority via [SessionController].
+class JoinGameScreen extends ConsumerStatefulWidget {
   /// Creates the join game screen.
   const JoinGameScreen({super.key});
 
   @override
-  State<JoinGameScreen> createState() => _JoinGameScreenState();
+  ConsumerState<JoinGameScreen> createState() => _JoinGameScreenState();
 }
 
-class _JoinGameScreenState extends State<JoinGameScreen> {
+class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
   final TextEditingController _nameController = TextEditingController(
     text: 'Player',
   );
   final TextEditingController _ipController = TextEditingController();
   final TextEditingController _codeController = TextEditingController();
 
-  String? _errorMessage;
+  String? _validationError;
 
   @override
   void dispose() {
@@ -34,7 +36,7 @@ class _JoinGameScreenState extends State<JoinGameScreen> {
   }
 
   Future<void> _scanQr() async {
-    setState(() => _errorMessage = null);
+    setState(() => _validationError = null);
     final scanned = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(builder: (_) => const _QrScannerView()),
     );
@@ -47,88 +49,74 @@ class _JoinGameScreenState extends State<JoinGameScreen> {
       }
       final ip = (decoded['ip'] as String? ?? '').trim();
       final code = (decoded['joinCode'] as String? ?? '').trim();
+      final port = (decoded['port'] as num?)?.toInt() ?? 8765;
       if (ip.isEmpty || code.length != 4) {
         throw const FormatException('Incomplete room details in QR code.');
       }
       _ipController.text = ip;
       _codeController.text = code;
-      _enterWaitingLobby(
-        hostIp: ip,
-        joinCode: code,
-        sessionId: decoded['sessionId'] as String? ?? '',
-      );
+      await _connectAndEnter(hostIp: ip, joinCode: code, port: port);
     } on Object {
       setState(() {
-        _errorMessage = 'That QR code is not a valid CardClub session. Ask the host to show the room QR again or enter the code manually.';
+        _validationError = 'That QR code is not a valid CardClub session. Ask the host to show the room QR again or enter the code manually.';
       });
     }
   }
 
-  void _joinManually() {
+  Future<void> _joinManually() async {
     final name = _nameController.text.trim();
     final ip = _ipController.text.trim();
     final code = _codeController.text.trim();
 
     if (name.isEmpty) {
-      setState(() => _errorMessage = 'Please enter your player name.');
+      setState(() => _validationError = 'Please enter your player name.');
       return;
     }
     if (ip.isEmpty) {
       setState(
-        () => _errorMessage = 'Enter the Host IP shown on the host phone.',
+        () => _validationError = 'Enter the Host IP shown on the host phone.',
       );
       return;
     }
     if (code.length != 4 || int.tryParse(code) == null) {
-      setState(() => _errorMessage = 'Enter the 4-digit Room Code.');
+      setState(() => _validationError = 'Enter the 4-digit Room Code.');
       return;
     }
 
-    setState(() => _errorMessage = null);
-    _enterWaitingLobby(hostIp: ip, joinCode: code, sessionId: '');
+    setState(() => _validationError = null);
+    await _connectAndEnter(hostIp: ip, joinCode: code, port: 8765);
   }
 
-  void _enterWaitingLobby({
+  Future<void> _connectAndEnter({
     required String hostIp,
     required String joinCode,
-    required String sessionId,
-  }) {
+    required int port,
+  }) async {
     final name = _nameController.text.trim().isEmpty
         ? 'Player'
         : _nameController.text.trim();
-    final info = LobbySessionInfo(
-      sessionId: sessionId,
-      joinCode: joinCode,
-      hostIp: hostIp,
-      port: 8765,
-      participants: <LobbyParticipant>[
-        const LobbyParticipant(
-          playerId: 'host',
-          name: 'Host',
-          isHost: true,
-          connected: true,
-        ),
-        LobbyParticipant(
-          playerId: 'me',
-          name: name,
-          isHost: false,
-          connected: true,
-        ),
-      ],
-    );
+    final ok = await ref
+        .read(sessionControllerProvider.notifier)
+        .joinRemote(
+          playerName: name,
+          hostIp: hostIp,
+          joinCode: joinCode,
+          port: port,
+        );
+    if (!ok || !mounted) return;
 
     unawaited(
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              WaitingLobbyScreen(sessionInfo: info, localPlayerId: 'me'),
-        ),
+        MaterialPageRoute<void>(builder: (_) => const WaitingLobbyScreen()),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final session = ref.watch(sessionControllerProvider);
+    final displayError = _validationError ?? session.localError;
+
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -141,6 +129,7 @@ class _JoinGameScreenState extends State<JoinGameScreen> {
         children: <Widget>[
           TextField(
             controller: _nameController,
+            enabled: !session.isBusy,
             style: const TextStyle(color: Colors.white),
             decoration: const InputDecoration(
               labelText: 'Your Name',
@@ -155,7 +144,7 @@ class _JoinGameScreenState extends State<JoinGameScreen> {
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
-            onPressed: _scanQr,
+            onPressed: session.isBusy ? null : _scanQr,
             style: ElevatedButton.styleFrom(
               backgroundColor: kCardClubGreen,
               foregroundColor: Colors.black,
@@ -184,6 +173,7 @@ class _JoinGameScreenState extends State<JoinGameScreen> {
           const SizedBox(height: 16),
           TextField(
             controller: _codeController,
+            enabled: !session.isBusy,
             keyboardType: TextInputType.number,
             maxLength: 4,
             style: const TextStyle(color: Colors.white),
@@ -202,6 +192,7 @@ class _JoinGameScreenState extends State<JoinGameScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _ipController,
+            enabled: !session.isBusy,
             keyboardType: TextInputType.url,
             style: const TextStyle(color: Colors.white),
             decoration: const InputDecoration(
@@ -216,7 +207,7 @@ class _JoinGameScreenState extends State<JoinGameScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          if (_errorMessage != null) ...<Widget>[
+          if (displayError != null) ...<Widget>[
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -225,23 +216,32 @@ class _JoinGameScreenState extends State<JoinGameScreen> {
                 border: Border.all(color: Colors.redAccent),
               ),
               child: Text(
-                _errorMessage!,
+                displayError,
                 style: const TextStyle(color: Colors.white, fontSize: 13),
               ),
             ),
             const SizedBox(height: 12),
           ],
           OutlinedButton(
-            onPressed: _joinManually,
+            onPressed: session.isBusy ? null : _joinManually,
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
               side: const BorderSide(color: Color(0xFF444444)),
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            child: const Text(
-              'Join Room',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
+            child: session.isBusy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: kCardClubGreen,
+                    ),
+                  )
+                : const Text(
+                    'Join Room',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
           ),
         ],
       ),

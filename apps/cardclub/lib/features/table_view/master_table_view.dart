@@ -10,6 +10,7 @@ class MasterTableView extends StatelessWidget {
     super.key,
     required this.publicView,
     required this.gameLog,
+    this.playerNames = const <String, String>{},
     this.compact = false,
   });
 
@@ -19,8 +20,13 @@ class MasterTableView extends StatelessWidget {
   /// Human-readable game log (newest first).
   final List<String> gameLog;
 
+  /// Optional display-name lookup keyed by player ID.
+  final Map<String, String> playerNames;
+
   /// Whether rendered inside Mode 1's compact ~35% top split.
   final bool compact;
+
+  String _nameOf(String id) => playerNames[id] ?? id;
 
   @override
   Widget build(BuildContext context) {
@@ -124,7 +130,7 @@ class MasterTableView extends StatelessWidget {
                 ),
               ),
               child: Text(
-                '${player.playerId} • ${player.cardCount}',
+                '${_nameOf(player.playerId)} • ${player.cardCount}',
                 style: TextStyle(
                   color: isTurn ? kCardClubGreen : Colors.white,
                   fontWeight: FontWeight.w600,
@@ -170,11 +176,11 @@ class MasterTableView extends StatelessWidget {
   Widget _buildTurnBanner({required bool compact}) {
     final String text;
     if (publicView.winnerPlayerId != null) {
-      text = '${publicView.winnerPlayerId} Wins!';
+      text = '${_nameOf(publicView.winnerPlayerId!)} Wins!';
     } else if (publicView.isOpeningPlay) {
       text = 'Opening Play — Any Player';
     } else {
-      text = "${publicView.currentTurnPlayerId}'s Turn";
+      text = "${_nameOf(publicView.currentTurnPlayerId!)}'s Turn";
     }
 
     return Container(
@@ -197,9 +203,11 @@ class MasterTableView extends StatelessWidget {
   }
 
   Widget _buildChallengeBanner(BluffChallengeSummary summary) {
+    final challenger = _nameOf(summary.challengerId);
+    final challenged = _nameOf(summary.challengedPlayerId);
     final text = summary.wasBluff
-        ? '${summary.challengerId} caught ${summary.challengedPlayerId} bluffing (${summary.pileSizeCollected} cards)'
-        : '${summary.challengerId} challenged ${summary.challengedPlayerId} — Truthful (${summary.pileSizeCollected} cards)';
+        ? '$challenger caught $challenged bluffing (${summary.pileSizeCollected} cards)'
+        : '$challenger challenged $challenged — Truthful (${summary.pileSizeCollected} cards)';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(

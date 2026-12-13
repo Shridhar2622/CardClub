@@ -1,48 +1,48 @@
-# Phase 3 Report (Step A): Product UI Revision & Three Presentation Modes
+# Phase 3 Report (Steps A & B): Bluff UI, Sprite Cards & Multiplayer Integration
 
-- **Phase:** 3 (Step A) — Product UI Revision
+- **Phase:** 3 — Bluff game UI & multiplayer integration
 - **Branch:** `phase-3-bluff-ui`
-- **Status:** Awaiting sign-off (before Step B — Multiplayer Integration)
+- **Status:** Awaiting sign-off (manual emulator + physical phone verification)
 - **Date:** 2026-12-13
 
-## 1. What Was Built in Step A
+## 1. Root Cause of Reported Lobby/Join Bug
 
-- **Sprite-Based Playing Cards (`assets/cards/`, `lib/features/hand_view/card_sprite_atlas.dart`, `playing_card_widget.dart`, `hand_view.dart`):**
-  - Registered the 4 `2172 × 724` RGBA suit sprite sheets (`heart.png`, `diamond.png`, `club.png`, `spade.png`) under `apps/cardclub/assets/cards/` in `pubspec.yaml`.
-  - `CardSpriteAtlas` decodes and caches each `ui.Image` once (preloaded at startup, deduplicated in-flight loads, graceful fallback on missing/corrupt assets) and maps all 52 `(Suit, Rank)` combinations to exact verified pixel bounds (`Y = 215.0..506.0`, measured inter-card gap boundaries across `X = 23.5..2151.5`, preserving the `~1:1.80` aspect ratio).
-  - `CardSpritePainter` renders via `CustomPainter` + `Canvas.drawImageRect()` (`BoxFit.contain`), and `PlayingCardWidget` applies the `#22C55E` green selection highlight + lift as a non-destructive overlay, used consistently across `HandView` (horizontal `ListView.separated`) and Challenge Reveal.
-- **Product Navigation Flow (`lib/main.dart`, `lib/features/lobby/`):**
-  - `CardClubHomeScreen`: Production **Host Game** and **Join Game** entry points (`kDebugMode`-only Dev Tools menu tucked in the AppBar).
-  - `HostLobbyScreen`: Generates room code + QR (`qr_flutter`), discovers host IPs, shows connected players + Host badge, **Configure Game**, and **Cancel**.
-  - `JoinGameScreen`: Option A (**Scan Host QR Code** with `MobileScannerController` disposal + camera error fallback) and Option B (**4-Digit Room Code + Host IP** with player-facing validation errors).
-  - `WaitingLobbyScreen`: Displays room code, connected players, Host badge, `Connected` pill, `Waiting for host to configure and start the game...`, and **Leave Lobby** (plus `kDebugMode`-only Mode 3 preview).
-  - `CreateBluffGameScreen`: Derives player count from connected lobby participants (including host in Mode 1, excluding host in Mode 2), validates `>= 2` players, and supports decks, `Equal All` / `Fixed Count`, `Clockwise` / `Anticlockwise`, and Mode 1 / Mode 2.
-- **Three Gameplay Presentation Modes (`lib/features/bluff/bluff_game_screen.dart`):**
-  - **Mode 1 — Host Plays:** Upper `MasterTableView`, lower `HandView`, with draggable/expandable/collapsible table handle.
-  - **Mode 2 — Dedicated Master Table:** Full-screen `MasterTableView`, no private hand or player identity for the host.
-  - **Mode 3 — Player Device:** Primary `HandView` + compact public status bar (`Pile`, `Rank`, `Turn`) that expands/collapses the full `MasterTableView` on tap.
-  - `DEV SEAT:` switcher is hidden behind `kDebugMode` + toolbar toggle.
+1. **Step A had UI-only lobby screens:** `HostLobbyScreen` did not start a WebSocket authority server (staying `[Host]`), and `JoinGameScreen` did not connect over WebSocket—it fabricated a local `LobbySessionInfo` with `[Host, me]` and opened `WaitingLobbyScreen`.
+2. **Stale/disconnected player count:** `CreateBluffGameScreen` received the host's static `[Host]` list (`1 < 2`), so `Start Game` stayed disabled while the joiner thought 2 players were present.
+3. **Additional networking fixes:** Added explicit `5s` timeout on `WebSocketTransport.connect`, automatic `sessionId` resolution on `joinCode`, interface-name IP scoring (deprioritizing `10.0.2.x` emulator NAT & `rmnet`/`tun` over `wlan`/`ap` hotspot interfaces), and monotonic `lobbyVersion` / `configVersion` / `stateVersion` ordering.
 
-## 2. Verification Results
+## 2. What Was Built
 
-All checks were run after the final edit:
+- **Protocol & Shared Session Models (`docs/protocol.md`, `packages/shared_models/lib/src/session_models.dart`):**
+  - Added `ProtocolEnvelope`, `LobbyPlayer`, `LobbySnapshot` (`eligiblePlayers(hostPlays:)`), and `BluffSessionConfig`, plus `lobby_update`, `config_update`, `start_game`, `state_update`, and `leave` message types.
+- **Transport & Authoritative Session (`packages/networking`):**
+  - `GameTransport` (`lib/src/game_transport.dart`): `LoopbackTransport` / `LoopbackTransportPair` (host's local UI) and `WebSocketTransport` (with 5s connect timeout).
+  - `BluffSessionAuthority` (`lib/src/bluff_session_authority.dart`): Single source of truth for player registration, reconnect tokens (no duplicate players), `eligiblePlayers` counting (Arrangement A includes host; Arrangement B excludes host), `canStartGame` validation, `BluffEngine.newGame` / `BluffEngine.apply`, duplicate `seq` protection, and strict per-player `viewFor(playerId)` / `publicView()` projection broadcasting.
+  - `BluffSessionClient` (`lib/src/bluff_session_client.dart`): Transport-agnostic client with version-checked snapshots and reconnect support.
+- **Unified App Session & Presentation Modes (`apps/cardclub`):**
+  - `SessionController` (`lib/features/bluff/session_controller.dart`) shared by `HostLobbyScreen`, `JoinGameScreen`, `WaitingLobbyScreen`, `CreateBluffGameScreen`, and `BluffGameScreen`.
+  - **Mode 1 (Host Plays):** Supports both **Option 1 (Switchable Table / Card Tabs)** and **Option 2 (Half Table / Half Hand)** mid-game without losing host `playerId` or hand.
+  - **Mode 2 (Dedicated Master Table):** Full-screen `MasterTableView`, host excluded from player count and receives zero private cards.
+  - **Mode 3 (Player Device):** Primary sprite-rendered `HandView` + compact status bar + expandable `MasterTableView` + Reconnect banner.
+
+## 3. Verification Results
+
+All checks were run after the final code edit:
 
 | Check | Result | Notes |
 |---|---|---|
-| `dart format --output=none --set-exit-if-changed .` | Passed | 41 files checked, 0 changes |
+| `dart format --output=none --set-exit-if-changed .` | Passed | 46 files checked, 0 changes |
 | `dart analyze --fatal-infos` | Passed | No issues found |
 | `flutter analyze --fatal-infos` (`apps/cardclub`) | Passed | No issues found |
-| `flutter test` (`apps/cardclub`) | Passed | 12/12 (Home, controller, 52-card sprite mappings & 2172x724 cache & small-screen scroll, Mode 1/2/3, Join validation, Waiting Lobby) |
+| `flutter test` (`apps/cardclub`) | Passed | 13/13 (includes live `HostLobbyScreen` + WebSocket `Player B` join + `CreateBluffGameScreen` `Start Game` regression test) |
 | `dart test packages/shared_models` | Passed | 4/4 |
 | `dart test packages/card_engine` | Passed | 9/9 |
 | `dart test packages/game_engine` | Passed | 21/21 |
-| `dart test packages/networking` | Passed | 3/3 |
+| `dart test packages/networking` | Passed | 9/9 (includes all lobby sync, player counting, disconnect/reconnect, privacy, Mode 2 isolation, and connect timeout tests) |
 
-## 3. Manual Visual Inspection Checklist (Before Step B)
+## 4. Manual Emulator + Physical Phone Checklist
 
-- [ ] Run on Android emulator / phone (`flutter run` in `apps/cardclub`) and inspect:
-  - Home screen (`Host Game` / `Join Game`)
-  - Host Lobby (QR + room code) and Join screen (QR + manual entry)
-  - Traditional white/off-white playing cards and green selection highlight
-  - Mode 1 (draggable/collapsible table), Mode 2 (full Master Table), and Mode 3 (compact bar + expandable table)
-- [ ] Reply with **"Step A approved"** to proceed to **Step B (Multiplayer Integration)**.
+1. **Recommended topology:** Host on **Physical Phone** (Mobile Hotspot on, or same Wi-Fi as laptop) and join from **Laptop Android Emulator** (emulator can reach the phone's IP directly). *(Note: if hosting on the Emulator instead, run `adb forward tcp:8765 tcp:8765` on the laptop and connect the phone to the laptop's Wi-Fi IP.)*
+2. **Verify Lobby Sync:** Host starts **Host Game** → Joiner joins via QR or `4-Digit Room Code + Host IP` → verify **both** Host and Joiner immediately show the same 2 players.
+3. **Verify Player Counting & Start:** Open **Configure Game** on Host → verify `Mode 1: Host Plays` shows `Eligible Players (2)` and enables **Start Game**; verify `Mode 2: Master Table` shows `Eligible Players (1)` and disables **Start Game** with `"Waiting for at least 2 players."`.
+4. **Play a Complete Bluff Game:** Start in Mode 1 → test switching between **Table / Card Tabs** and **Half Table / Half Hand** on the host → play turns, pass, challenge a bluff, verify challenger-only reveal, and finish a game to a winner.

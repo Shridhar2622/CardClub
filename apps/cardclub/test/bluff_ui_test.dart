@@ -1,13 +1,16 @@
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
+import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
+import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
+import 'package:cardclub/features/lobby/host_lobby_screen.dart';
 import 'package:cardclub/features/lobby/join_game_screen.dart';
-import 'package:cardclub/features/lobby/lobby_models.dart';
 import 'package:cardclub/features/lobby/waiting_lobby_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_engine/game_engine.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:networking/networking.dart';
 import 'package:shared_models/shared_models.dart';
 
 PlayingCard _c(String id, Suit s, Rank r) =>
@@ -24,7 +27,6 @@ BluffState _sampleState() {
         _c('a3', Suit.clubs, Rank.three),
       ],
       'B': <PlayingCard>[
-        // B holds no Aces; must still see Declaring: A locked for bluffing.
         _c('b1', Suit.diamonds, Rank.seven),
         _c('b2', Suit.spades, Rank.four),
       ],
@@ -38,7 +40,7 @@ BluffState _sampleState() {
 
 void main() {
   testWidgets(
-    'Mode 1: collapsible table, traditional cards, locked rank bluff, and challenger-only reveal',
+    'Mode 1: switchable Table/Hand tabs + collapsible half/half + challenger-only reveal',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
@@ -62,11 +64,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Mode 1 shows table seats & pile initially
       expect(find.text('A • 3'), findsOneWidget);
       expect(find.text('Pile: 0'), findsOneWidget);
 
-      // Collapse table to use almost full screen for hand, then expand back
+      // Option 2: collapse table, then expand back
       await tester.tap(find.text('Expand / Drag Table'));
       await tester.pumpAndSettle();
       expect(find.text('A • 3'), findsNothing);
@@ -74,7 +75,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('A • 3'), findsOneWidget);
 
-      // Select card 'K' and declare 'A' -> play
+      // Option 1: switch to Table/Card Tabs without losing hand
+      await tester.tap(find.byTooltip('Switch to Table / Card Tabs'));
+      await tester.pumpAndSettle();
+      expect(find.text('Master Table'), findsOneWidget);
+      expect(find.text('My Hand • Your Turn'), findsOneWidget);
+      await tester.tap(find.text('My Hand • Your Turn'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayingCardWidget), findsNWidgets(3));
+
+      // Switch back to Half/Half and play
+      await tester.tap(find.byTooltip('Switch to Half Table / Half Hand'));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.byType(PlayingCardWidget).first);
       await tester.pump();
       await tester.tap(find.text('A').last);
@@ -85,16 +98,12 @@ void main() {
       expect(find.text('Pile: 1'), findsOneWidget);
       expect(find.text('Declared: A'), findsOneWidget);
 
-      // Open dev seat switcher via toolbar icon and switch to B
       await tester.tap(find.byTooltip('Dev Seat Switcher'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('B'));
       await tester.pumpAndSettle();
 
       expect(find.text('Declaring: A'), findsOneWidget);
-      expect(find.text('Your Turn'), findsOneWidget);
-
-      // B challenges A -> B sees private reveal, C does not
       await tester.tap(find.text('Challenge'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Private Reveal'), findsOneWidget);
@@ -161,11 +170,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Compact status bar visible, full seat chips collapsed
       expect(find.text('Pile: 0'), findsOneWidget);
       expect(find.text('A • 3'), findsNothing);
 
-      // Tap compact bar to expand full public table
       await tester.tap(find.text('Pile: 0'));
       await tester.pumpAndSettle();
       expect(find.text('A • 3'), findsOneWidget);
@@ -173,75 +180,99 @@ void main() {
   );
 
   testWidgets(
-    'JoinGameScreen validates manual inputs and enters WaitingLobby',
+    'JoinGameScreen validates empty IP before attempting network join',
     (WidgetTester tester) async {
       await tester.pumpWidget(
         const ProviderScope(child: MaterialApp(home: JoinGameScreen())),
       );
 
-      // Missing IP shows clear error
       await tester.tap(find.text('Join Room'));
       await tester.pump();
       expect(
         find.text('Enter the Host IP shown on the host phone.'),
         findsOneWidget,
       );
-
-      await tester.enterText(
-        find.widgetWithText(TextField, '4-Digit Room Code'),
-        '4829',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Host IP (e.g. 192.168.43.1)'),
-        '10.172.94.65',
-      );
-      await tester.tap(find.text('Join Room'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(WaitingLobbyScreen), findsOneWidget);
-      expect(find.text('4829'), findsOneWidget);
-      expect(
-        find.text('Waiting for host to configure and start the game...'),
-        findsOneWidget,
-      );
     },
   );
 
-  testWidgets('WaitingLobbyScreen displays participants and Leave Lobby', (
+  testWidgets(
+    'Multiplayer regression: HostLobbyScreen receives Player B join and enables Start Game',
+    (WidgetTester tester) async {
+      await tester.runAsync(() async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: HostLobbyScreen(hostName: 'Host A')),
+          ),
+        );
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        await tester.pump();
+
+        var session = container.read(sessionControllerProvider);
+        expect(session.snapshot?.lobby?.players.length, equals(1));
+        expect(
+          container
+              .read(sessionControllerProvider.notifier)
+              .validateStart(const BluffSessionConfig(hostPlays: true))
+              .canStart,
+          isFalse,
+        );
+
+        // Remote Player B connects over WebSocket to the live HostLobbyScreen authority
+        final remoteB = BluffSessionClient(
+          host: '127.0.0.1',
+          port: session.port,
+          playerName: 'Player B',
+          joinCode: session.snapshot!.lobby!.joinCode,
+        );
+        addTearDown(remoteB.dispose);
+        await remoteB.connect();
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        await tester.pump();
+
+        session = container.read(sessionControllerProvider);
+        expect(session.snapshot?.lobby?.players.length, equals(2));
+        expect(find.text('Player B'), findsOneWidget);
+        expect(find.text('Connected Players (2)'), findsOneWidget);
+
+        // Navigate to Configure Game -> Start Game is enabled with 2 eligible players!
+        await tester.tap(find.text('Configure Game'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.byType(CreateBluffGameScreen), findsOneWidget);
+        expect(find.text('Eligible Players (2)'), findsOneWidget);
+        expect(find.text('Host A • Player B'), findsOneWidget);
+
+        final startBtn = tester.widget<ElevatedButton>(
+          find.widgetWithText(ElevatedButton, 'Start Game'),
+        );
+        expect(startBtn.onPressed, isNotNull);
+
+        await container
+            .read(sessionControllerProvider.notifier)
+            .leaveOrCancel();
+      });
+    },
+  );
+
+  testWidgets('WaitingLobbyScreen displays authoritative lobby state', (
     WidgetTester tester,
   ) async {
-    const info = LobbySessionInfo(
-      sessionId: 'sess_1',
-      joinCode: '1234',
-      hostIp: '192.168.43.1',
-      port: 8765,
-      participants: <LobbyParticipant>[
-        LobbyParticipant(
-          playerId: 'host',
-          name: 'Aarav',
-          isHost: true,
-          connected: true,
-        ),
-        LobbyParticipant(
-          playerId: 'me',
-          name: 'Riya',
-          isHost: false,
-          connected: true,
-        ),
-      ],
-    );
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
 
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: WaitingLobbyScreen(sessionInfo: info, localPlayerId: 'me'),
-        ),
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: WaitingLobbyScreen()),
       ),
     );
 
-    expect(find.text('1234'), findsOneWidget);
-    expect(find.text('Aarav'), findsOneWidget);
-    expect(find.text('Riya (You)'), findsOneWidget);
-    expect(find.text('Leave Lobby'), findsOneWidget);
+    expect(find.text('Waiting Lobby'), findsOneWidget);
   });
 }

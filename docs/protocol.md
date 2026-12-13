@@ -1,4 +1,4 @@
-# CardClub Protocol v1 (Draft)
+# CardClub Protocol v1
 
 Every protocol change must be documented in this file.
 
@@ -25,24 +25,23 @@ All messages between clients (Hand/Table views) and the Authority use this JSON 
 | `type` | `string` | Message type identifier. |
 | `seq` | `int` | Monotonic sequence number for ordering, deduplication, and idempotency. |
 | `sessionId` | `string` | Unique identifier of the active game session. |
-| `playerId` | `string` | Sender or target player identifier (empty/omitted only before assignment on initial `join`). |
+| `playerId` | `string` | Sender or target player identifier (empty on initial `join`). |
 | `payload` | `object` | Type-specific JSON payload. |
 
-## 2. Initial Message Types
+## 2. Message Types
 
 ### `join` (Client → Authority)
-Sent by a client when connecting to a session for the first time or reconnecting after a drop.
+Sent when connecting for the first time or reconnecting with a stored token.
 
 ```json
 {
   "v": 1,
   "type": "join",
   "seq": 1,
-  "sessionId": "sess_abc123",
+  "sessionId": "",
   "playerId": "",
   "payload": {
     "playerName": "Aarav",
-    "role": "hand_and_table",
     "joinCode": "4829",
     "reconnectToken": null
   }
@@ -50,14 +49,14 @@ Sent by a client when connecting to a session for the first time or reconnecting
 ```
 
 ### `joined` (Authority → Client)
-Sent by the Authority in response to a valid `join`. Confirms identity, issues/confirms the per-player `reconnectToken`, and establishes the session baseline.
+Confirms join/rejoin, returns the authoritative `sessionId`, assigned `playerId`, and `reconnectToken`.
 
 ```json
 {
   "v": 1,
   "type": "joined",
   "seq": 1,
-  "sessionId": "sess_abc123",
+  "sessionId": "sess_123456",
   "playerId": "p_1",
   "payload": {
     "reconnectToken": "tok_secret_xyz",
@@ -66,49 +65,115 @@ Sent by the Authority in response to a valid `join`. Confirms identity, issues/c
 }
 ```
 
-### `state_update` (Authority → Client)
-Pushes a full projected snapshot to the client (`publicView()` for table views, `viewFor(playerId)` for hand views). Used both after state transitions and on rejoin (full-state snapshot, not event replay).
+### `lobby_update` (Authority → All Clients)
+Broadcast whenever a player joins, leaves, disconnects, or reconnects. Uses monotonic `version` to prevent stale snapshots from overwriting newer state.
+
+```json
+{
+  "v": 1,
+  "type": "lobby_update",
+  "seq": 2,
+  "sessionId": "sess_123456",
+  "playerId": "p_1",
+  "payload": {
+    "version": 2,
+    "joinCode": "4829",
+    "hostPlayerId": "host",
+    "gameStarted": false,
+    "players": [
+      { "playerId": "host", "name": "Host", "isHost": true, "connected": true },
+      { "playerId": "p_1", "name": "Aarav", "isHost": false, "connected": true }
+    ]
+  }
+}
+```
+
+### `config_update` (Authority → All Clients)
+Broadcast by the Authority when the host updates game configuration.
+
+```json
+{
+  "v": 1,
+  "type": "config_update",
+  "seq": 3,
+  "sessionId": "sess_123456",
+  "playerId": "p_1",
+  "payload": {
+    "version": 1,
+    "deckCount": 1,
+    "distributionMode": "equalAll",
+    "cardsPerPlayer": 8,
+    "direction": "clockwise",
+    "hostPlays": true
+  }
+}
+```
+
+### `start_game` (Authority → All Clients)
+Signals connected clients to transition from the Waiting Lobby to the Bluff game screen. Followed immediately by per-player `state_update`.
+
+```json
+{
+  "v": 1,
+  "type": "start_game",
+  "seq": 4,
+  "sessionId": "sess_123456",
+  "playerId": "p_1",
+  "payload": {
+    "hostPlays": true
+  }
+}
+```
+
+### `state_update` (Authority → Per-Client)
+Pushes a full projected snapshot to a single client (`publicView()` + `viewFor(playerId)` for players, or `publicView()` only for a Mode 2 dedicated host). Never contains another player's private hand.
 
 ```json
 {
   "v": 1,
   "type": "state_update",
-  "seq": 15,
-  "sessionId": "sess_abc123",
+  "seq": 5,
+  "sessionId": "sess_123456",
   "playerId": "p_1",
   "payload": {
+    "version": 1,
     "publicView": {},
-    "privateView": {}
+    "privateView": {},
+    "gameLog": ["Game started — any player may lead"]
   }
 }
 ```
 
 ### `action` (Client → Authority)
-Sent by a player client to request a game action. The Authority validates the action against the current state and uses `seq` to ensure idempotency.
+Sent by a player client to request a Bluff move. Authority validates `sessionId`, `playerId`, `seq` idempotency, and `BluffEngine.apply()`.
 
 ```json
 {
   "v": 1,
   "type": "action",
-  "seq": 16,
-  "sessionId": "sess_abc123",
+  "seq": 6,
+  "sessionId": "sess_123456",
   "playerId": "p_1",
   "payload": {
     "actionType": "play_cards",
-    "data": {}
+    "cardIds": ["d0_hearts_ace"],
+    "declaredRank": "ace"
   }
 }
 ```
 
+### `leave` (Client → Authority)
+Sent when a client voluntarily leaves the lobby.
+
 ### `error` (Authority → Client)
-Sent by the Authority when a `join` or `action` is rejected or malformed.
+Sent when a `join` or `action` is rejected or malformed.
 
 ```json
 {
   "v": 1,
   "type": "error",
-  "seq": 16,
-  "sessionId": "sess_abc123",
+  "seq": 6,
+  "sessionId": "sess_123456",
   "playerId": "p_1",
   "payload": {
     "code": "INVALID_ACTION",

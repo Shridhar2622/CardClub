@@ -2,21 +2,21 @@ import 'dart:async';
 
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
+import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
-import 'package:cardclub/features/lobby/lobby_models.dart';
-import 'package:game_engine/game_engine.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:game_engine/game_engine.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
-/// Game configuration screen deriving player count from connected lobby
-/// participants (including host in Mode 1, excluding host in Mode 2).
+/// Game configuration screen deriving eligible players directly from the
+/// authoritative lobby (single source of truth).
 class CreateBluffGameScreen extends ConsumerStatefulWidget {
   /// Creates the Bluff game configuration screen.
-  const CreateBluffGameScreen({super.key, this.lobbyParticipants});
+  const CreateBluffGameScreen({super.key, this.isMultiplayer = false});
 
-  /// Connected lobby participants (if null, uses dev preview seats).
-  final List<LobbyParticipant>? lobbyParticipants;
+  /// `true` when configuring a live networked session; `false` for Dev Tools.
+  final bool isMultiplayer;
 
   @override
   ConsumerState<CreateBluffGameScreen> createState() =>
@@ -28,71 +28,98 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
   bool _fixedDistribution = false;
   int _cardsPerPlayer = 8;
   TurnDirection _direction = TurnDirection.clockwise;
-  HostingMode _hostingMode = HostingMode.mode1HostPlays;
+  bool _hostPlays = true;
 
-  List<String> _effectivePlayerNames() {
-    final participants = widget.lobbyParticipants;
-    if (participants == null) {
-      return _hostingMode == HostingMode.mode1HostPlays
-          ? const <String>['A (Host)', 'B', 'C', 'D']
-          : const <String>['B', 'C', 'D'];
+  BluffSessionConfig _buildConfig() {
+    return BluffSessionConfig(
+      deckCount: _deckCount,
+      fixedDistribution: _fixedDistribution,
+      cardsPerPlayer: _cardsPerPlayer,
+      direction: _direction,
+      hostPlays: _hostPlays,
+    );
+  }
+
+  void _syncConfig() {
+    if (widget.isMultiplayer) {
+      ref.read(sessionControllerProvider.notifier).updateConfig(_buildConfig());
     }
-    return participants
-        .where((p) => _hostingMode == HostingMode.mode1HostPlays || !p.isHost)
-        .map((p) => p.name)
-        .toList(growable: false);
   }
 
   void _startGame() {
-    final players = _effectivePlayerNames();
-    if (players.length < 2) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Need at least 2 players to start Bluff.'),
+    final cfg = _buildConfig();
+    if (widget.isMultiplayer) {
+      ref.read(sessionControllerProvider.notifier).startGame(cfg);
+      unawaited(
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => const BluffGameScreen(isMultiplayer: true),
+          ),
         ),
       );
       return;
     }
 
-    final maxCardsPerPlayer = (_deckCount * 52) ~/ players.length;
-    if (maxCardsPerPlayer < 1) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Increase deck count for this many players.'),
-        ),
-      );
-      return;
-    }
-
-    final resolvedFixed = _cardsPerPlayer.clamp(1, maxCardsPerPlayer);
-    final config = BluffConfig(
-      playerIds: players,
-      deckCount: _deckCount,
-      distribution: _fixedDistribution
-          ? FixedCountDistribution(cardsPerPlayer: resolvedFixed)
-          : const EqualAllDistribution(),
-      direction: _direction,
-    );
-
+    // Dev Tools local pass-and-play preview
+    final players = _hostPlays
+        ? const <String>['A (Host)', 'B', 'C', 'D']
+        : const <String>['B', 'C', 'D'];
+    final maxCards = (_deckCount * 52) ~/ players.length;
+    final resolvedFixed = _cardsPerPlayer.clamp(1, maxCards);
     ref
         .read(bluffControllerProvider.notifier)
         .startNewGame(
-          config: config,
-          hostingMode: _hostingMode,
+          config: BluffConfig(
+            playerIds: players,
+            deckCount: _deckCount,
+            distribution: _fixedDistribution
+                ? FixedCountDistribution(cardsPerPlayer: resolvedFixed)
+                : const EqualAllDistribution(),
+            direction: _direction,
+          ),
+          hostingMode: _hostPlays
+              ? HostingMode.mode1HostPlays
+              : HostingMode.mode2DedicatedTable,
           localViewerId: players.first,
         );
-
     unawaited(
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const BluffGameScreen()),
+        MaterialPageRoute<void>(
+          builder: (_) => const BluffGameScreen(isMultiplayer: false),
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final players = _effectivePlayerNames();
-    final safeCount = players.length < 2 ? 2 : players.length;
+    final cfg = _buildConfig();
+    final session = ref.watch(sessionControllerProvider);
+    final lobby = session.snapshot?.lobby;
+
+    final List<String> activeNames;
+    final bool canStart;
+    final String? disabledReason;
+
+    if (widget.isMultiplayer) {
+      final eligible =
+          lobby?.eligiblePlayers(hostPlays: _hostPlays) ??
+          const <LobbyPlayer>[];
+      activeNames = eligible.map((p) => p.name).toList(growable: false);
+      final validation = ref
+          .read(sessionControllerProvider.notifier)
+          .validateStart(cfg);
+      canStart = validation.canStart;
+      disabledReason = validation.reason;
+    } else {
+      activeNames = _hostPlays
+          ? const <String>['A (Host)', 'B', 'C', 'D']
+          : const <String>['B', 'C', 'D'];
+      canStart = true;
+      disabledReason = null;
+    }
+
+    final safeCount = activeNames.length < 2 ? 2 : activeNames.length;
     final maxFixed = ((_deckCount * 52) ~/ safeCount).clamp(1, 52);
     if (_cardsPerPlayer > maxFixed) {
       _cardsPerPlayer = maxFixed;
@@ -113,21 +140,29 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  'Active Players (${players.length})',
+                  'Eligible Players (${activeNames.length})',
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  players.isEmpty
-                      ? 'No non-host players connected yet.'
-                      : players.join(' • '),
+                  activeNames.isEmpty
+                      ? 'No eligible players connected yet.'
+                      : activeNames.join(' • '),
                   style: TextStyle(
-                    color: players.length >= 2
-                        ? kCardClubGreen
-                        : Colors.redAccent,
+                    color: canStart ? kCardClubGreen : Colors.redAccent,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (!canStart && disabledReason != null) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Text(
+                    disabledReason,
+                    style: const TextStyle(
+                      color: Colors.amberAccent,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -137,9 +172,15 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
               label: 'Decks',
               value: '$_deckCount',
               onDecrement: _deckCount > 1
-                  ? () => setState(() => _deckCount--)
+                  ? () {
+                      setState(() => _deckCount--);
+                      _syncConfig();
+                    }
                   : null,
-              onIncrement: () => setState(() => _deckCount++),
+              onIncrement: () {
+                setState(() => _deckCount++);
+                _syncConfig();
+              },
             ),
           ),
           const SizedBox(height: 10),
@@ -158,12 +199,18 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
                     _choiceChip(
                       label: 'Equal All',
                       selected: !_fixedDistribution,
-                      onTap: () => setState(() => _fixedDistribution = false),
+                      onTap: () {
+                        setState(() => _fixedDistribution = false);
+                        _syncConfig();
+                      },
                     ),
                     _choiceChip(
                       label: 'Fixed Count',
                       selected: _fixedDistribution,
-                      onTap: () => setState(() => _fixedDistribution = true),
+                      onTap: () {
+                        setState(() => _fixedDistribution = true);
+                        _syncConfig();
+                      },
                     ),
                   ],
                 ),
@@ -173,10 +220,16 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
                     label: 'Cards per player',
                     value: '$_cardsPerPlayer',
                     onDecrement: _cardsPerPlayer > 1
-                        ? () => setState(() => _cardsPerPlayer--)
+                        ? () {
+                            setState(() => _cardsPerPlayer--);
+                            _syncConfig();
+                          }
                         : null,
                     onIncrement: _cardsPerPlayer < maxFixed
-                        ? () => setState(() => _cardsPerPlayer++)
+                        ? () {
+                            setState(() => _cardsPerPlayer++);
+                            _syncConfig();
+                          }
                         : null,
                   ),
                 ],
@@ -199,15 +252,20 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
                     _choiceChip(
                       label: 'Clockwise',
                       selected: _direction == TurnDirection.clockwise,
-                      onTap: () =>
-                          setState(() => _direction = TurnDirection.clockwise),
+                      onTap: () {
+                        setState(() => _direction = TurnDirection.clockwise);
+                        _syncConfig();
+                      },
                     ),
                     _choiceChip(
                       label: 'Anticlockwise',
                       selected: _direction == TurnDirection.anticlockwise,
-                      onTap: () => setState(
-                        () => _direction = TurnDirection.anticlockwise,
-                      ),
+                      onTap: () {
+                        setState(
+                          () => _direction = TurnDirection.anticlockwise,
+                        );
+                        _syncConfig();
+                      },
                     ),
                   ],
                 ),
@@ -220,7 +278,7 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 const Text(
-                  'Hosting Mode',
+                  'Hosting Arrangement',
                   style: TextStyle(color: Colors.white70, fontSize: 13),
                 ),
                 const SizedBox(height: 8),
@@ -230,17 +288,19 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
                   children: <Widget>[
                     _choiceChip(
                       label: 'Mode 1: Host Plays',
-                      selected: _hostingMode == HostingMode.mode1HostPlays,
-                      onTap: () => setState(
-                        () => _hostingMode = HostingMode.mode1HostPlays,
-                      ),
+                      selected: _hostPlays,
+                      onTap: () {
+                        setState(() => _hostPlays = true);
+                        _syncConfig();
+                      },
                     ),
                     _choiceChip(
                       label: 'Mode 2: Master Table',
-                      selected: _hostingMode == HostingMode.mode2DedicatedTable,
-                      onTap: () => setState(
-                        () => _hostingMode = HostingMode.mode2DedicatedTable,
-                      ),
+                      selected: !_hostPlays,
+                      onTap: () {
+                        setState(() => _hostPlays = false);
+                        _syncConfig();
+                      },
                     ),
                   ],
                 ),
@@ -249,7 +309,7 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
           ),
           const SizedBox(height: 20),
           ElevatedButton(
-            onPressed: players.length >= 2 ? _startGame : null,
+            onPressed: canStart ? _startGame : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: kCardClubGreen,
               foregroundColor: Colors.black,

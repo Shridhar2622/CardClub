@@ -15,6 +15,7 @@ class HandView extends StatefulWidget {
     required this.onPlay,
     required this.onPass,
     required this.onChallenge,
+    this.playerNames = const <String, String>{},
   });
 
   /// Private projection for the current viewer.
@@ -28,6 +29,9 @@ class HandView extends StatefulWidget {
 
   /// Called when the player taps Challenge.
   final VoidCallback onChallenge;
+
+  /// Optional display-name lookup keyed by player ID.
+  final Map<String, String> playerNames;
 
   @override
   State<HandView> createState() => _HandViewState();
@@ -130,23 +134,24 @@ class _HandViewState extends State<HandView> {
     BluffPublicView pub,
     bool isMyTurn,
   ) {
+    String nameOf(String id) => widget.playerNames[id] ?? id;
     final String label;
     final bool highlight;
     if (pub.winnerPlayerId != null) {
       label = pub.winnerPlayerId == pv.playerId
           ? 'You Won!'
-          : '${pub.winnerPlayerId} Won';
+          : '${nameOf(pub.winnerPlayerId!)} Won';
       highlight = pub.winnerPlayerId == pv.playerId;
     } else if (pub.isOpeningPlay) {
       label = 'Your Turn (Any player may start)';
       highlight = true;
     } else if (isMyTurn) {
       label = pub.pendingWinnerPlayerId != null
-          ? 'Your Turn — Challenge ${pub.pendingWinnerPlayerId} or Pass'
+          ? 'Your Turn — Challenge ${nameOf(pub.pendingWinnerPlayerId!)} or Pass'
           : 'Your Turn';
       highlight = true;
     } else {
-      label = "Waiting for ${pub.currentTurnPlayerId}'s Turn";
+      label = "Waiting for ${nameOf(pub.currentTurnPlayerId!)}'s Turn";
       highlight = false;
     }
 
@@ -173,6 +178,9 @@ class _HandViewState extends State<HandView> {
   }
 
   Widget _buildPrivateChallengeReveal(BluffChallengeReveal reveal) {
+    final challengedName =
+        widget.playerNames[reveal.challengedPlayerId] ??
+        reveal.challengedPlayerId;
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -185,8 +193,8 @@ class _HandViewState extends State<HandView> {
         children: <Widget>[
           Text(
             reveal.wasBluff
-                ? 'Private Reveal — ${reveal.challengedPlayerId} was BLUFFING!'
-                : 'Private Reveal — ${reveal.challengedPlayerId} was TRUTHFUL',
+                ? 'Private Reveal — $challengedName was BLUFFING!'
+                : 'Private Reveal — $challengedName was TRUTHFUL',
             style: const TextStyle(
               color: kCardClubGreen,
               fontWeight: FontWeight.w700,

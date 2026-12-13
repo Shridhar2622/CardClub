@@ -1,6 +1,9 @@
 /// Local-network transport, server, client, and reconnection for CardClub.
 library;
 
+export 'src/bluff_session_authority.dart';
+export 'src/bluff_session_client.dart';
+export 'src/game_transport.dart';
 export 'src/spike_client.dart';
 export 'src/spike_protocol.dart';
 export 'src/spike_server.dart';

@@ -2,35 +2,123 @@ import 'dart:async';
 
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
+import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
 import 'package:cardclub/features/table_view/master_table_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:game_engine/game_engine.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
 /// Responsive Bluff game screen supporting all 3 presentation modes:
-/// - Mode 1: Host Plays (collapsible/draggable Table + Hand)
+/// - Mode 1: Host Plays (Option 1: Switchable Table/Hand, Option 2: Half/Half split)
 /// - Mode 2: Dedicated Master Table (full-screen public Table)
 /// - Mode 3: Player Device (primary Hand + compact status bar + expandable Table)
 class BluffGameScreen extends ConsumerStatefulWidget {
   /// Creates the Bluff game screen.
-  const BluffGameScreen({super.key});
+  const BluffGameScreen({super.key, this.isMultiplayer = false});
+
+  /// Whether backed by live [sessionControllerProvider] (`true`) or local
+  /// dev-only [bluffControllerProvider] (`false`).
+  final bool isMultiplayer;
 
   @override
   ConsumerState<BluffGameScreen> createState() => _BluffGameScreenState();
 }
 
 class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
-  double _mode1TableFraction = 0.35;
+  double _mode1TableFraction = 0.38;
   bool _mode1TableCollapsed = false;
+  bool _mode1Switchable = false;
+  bool _mode1ShowingHand = false;
   bool _mode3TableExpanded = false;
   bool _showDevSeatSwitcher = false;
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isMultiplayer) {
+      return _buildMultiplayerScreen();
+    }
+    return _buildLocalDevScreen();
+  }
+
+  Widget _buildMultiplayerScreen() {
+    final session = ref.watch(sessionControllerProvider);
+    final sessionCtrl = ref.read(sessionControllerProvider.notifier);
+    final snapshot = session.snapshot;
+    final publicView = snapshot?.publicView;
+
+    if (snapshot == null || publicView == null) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          title: const Text('Bluff'),
+        ),
+        body: const Center(
+          child: CircularProgressIndicator(color: kCardClubGreen),
+        ),
+      );
+    }
+
+    final hostPlays = snapshot.config?.hostPlays ?? true;
+    final HostingMode mode;
+    if (session.isHost && hostPlays) {
+      mode = HostingMode.mode1HostPlays;
+    } else if (session.isHost && !hostPlays) {
+      mode = HostingMode.mode2DedicatedTable;
+    } else {
+      mode = HostingMode.mode3PlayerDevice;
+    }
+
+    final playerNames = <String, String>{
+      for (final p in snapshot.lobby?.players ?? const <LobbyPlayer>[])
+        p.playerId: p.name,
+    };
+
+    final errorMsg = session.localError ?? snapshot.errorMessage;
+
+    return _buildScaffold(
+      mode: mode,
+      publicView: publicView,
+      playerView: snapshot.privateView,
+      gameLog: snapshot.gameLog,
+      playerNames: playerNames,
+      connected: snapshot.connected,
+      errorMessage: errorMsg,
+      onClearError: sessionCtrl.clearError,
+      onReconnect: sessionCtrl.reconnect,
+      onLeaveOrNewGame: () async {
+        await sessionCtrl.leaveOrCancel();
+        if (mounted) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
+      },
+      onPlay: (playerId, cardIds, declaredRank) {
+        unawaited(
+          sessionCtrl.sendAction(
+            PlayCardsAction(
+              playerId: playerId,
+              cardIds: cardIds,
+              declaredRank: declaredRank,
+            ),
+          ),
+        );
+      },
+      onPass: (playerId) {
+        unawaited(sessionCtrl.sendAction(PassAction(playerId: playerId)));
+      },
+      onChallenge: (playerId) {
+        unawaited(sessionCtrl.sendAction(ChallengeAction(playerId: playerId)));
+      },
+    );
+  }
+
+  Widget _buildLocalDevScreen() {
     final controllerState = ref.watch(bluffControllerProvider);
     final publicView = controllerState.publicView;
     if (publicView == null) {
@@ -45,8 +133,76 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
     final viewerId = controllerState.activeViewerId;
     final playerView = controllerState.viewFor(viewerId);
     final controller = ref.read(bluffControllerProvider.notifier);
-    final mode = controllerState.hostingMode;
 
+    return _buildScaffold(
+      mode: controllerState.hostingMode,
+      publicView: publicView,
+      playerView: playerView,
+      gameLog: controllerState.gameLog,
+      playerNames: const <String, String>{},
+      connected: true,
+      errorMessage: controllerState.errorMessage,
+      onClearError: controller.clearError,
+      onReconnect: () {},
+      onLeaveOrNewGame: () {
+        unawaited(
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute<void>(
+              builder: (_) => const CreateBluffGameScreen(isMultiplayer: false),
+            ),
+          ),
+        );
+      },
+      onPlay: (playerId, cardIds, declaredRank) {
+        controller.playCards(
+          playerId: playerId,
+          cardIds: cardIds,
+          declaredRank: declaredRank,
+        );
+      },
+      onPass: controller.pass,
+      onChallenge: controller.challenge,
+      devSeatHeader:
+          (kDebugMode &&
+              _showDevSeatSwitcher &&
+              controllerState.hostingMode != HostingMode.mode2DedicatedTable)
+          ? _buildDevSeatSwitcher(publicView, viewerId, controller)
+          : null,
+      devSeatToggleAction:
+          (kDebugMode &&
+              controllerState.hostingMode != HostingMode.mode2DedicatedTable)
+          ? IconButton(
+              tooltip: 'Dev Seat Switcher',
+              onPressed: () {
+                setState(() => _showDevSeatSwitcher = !_showDevSeatSwitcher);
+              },
+              icon: Icon(
+                Icons.switch_account_outlined,
+                color: _showDevSeatSwitcher ? kCardClubGreen : Colors.white54,
+              ),
+            )
+          : null,
+    );
+  }
+
+  Widget _buildScaffold({
+    required HostingMode mode,
+    required BluffPublicView publicView,
+    required BluffPlayerView? playerView,
+    required List<String> gameLog,
+    required Map<String, String> playerNames,
+    required bool connected,
+    required String? errorMessage,
+    required VoidCallback onClearError,
+    required VoidCallback onReconnect,
+    required VoidCallback onLeaveOrNewGame,
+    required void Function(String playerId, List<String> cardIds, Rank? rank)
+    onPlay,
+    required void Function(String playerId) onPass,
+    required void Function(String playerId) onChallenge,
+    Widget? devSeatHeader,
+    Widget? devSeatToggleAction,
+  }) {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -59,47 +215,67 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         actions: <Widget>[
-          if (kDebugMode && mode != HostingMode.mode2DedicatedTable)
+          if (mode == HostingMode.mode1HostPlays)
             IconButton(
-              tooltip: 'Dev Seat Switcher',
+              tooltip: _mode1Switchable
+                  ? 'Switch to Half Table / Half Hand'
+                  : 'Switch to Table / Card Tabs',
               onPressed: () {
-                setState(() => _showDevSeatSwitcher = !_showDevSeatSwitcher);
+                setState(() => _mode1Switchable = !_mode1Switchable);
               },
               icon: Icon(
-                Icons.switch_account_outlined,
-                color: _showDevSeatSwitcher ? kCardClubGreen : Colors.white54,
+                _mode1Switchable
+                    ? Icons.splitscreen_outlined
+                    : Icons.tab_outlined,
+                color: kCardClubGreen,
               ),
             ),
+          ?devSeatToggleAction,
           IconButton(
-            tooltip: 'New Game',
-            onPressed: () {
-              unawaited(
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const CreateBluffGameScreen(),
-                  ),
-                ),
-              );
-            },
-            icon: const Icon(Icons.refresh),
+            tooltip: widget.isMultiplayer ? 'Exit Game' : 'New Game',
+            onPressed: onLeaveOrNewGame,
+            icon: Icon(
+              widget.isMultiplayer ? Icons.exit_to_app : Icons.refresh,
+            ),
           ),
         ],
       ),
       body: Column(
         children: <Widget>[
-          if (kDebugMode &&
-              _showDevSeatSwitcher &&
-              mode != HostingMode.mode2DedicatedTable)
-            _buildDevSeatSwitcher(publicView, viewerId, controller),
-          if (controllerState.errorMessage != null)
-            _buildErrorBanner(controllerState.errorMessage!, controller),
+          ?devSeatHeader,
+          if (!connected)
+            Container(
+              width: double.infinity,
+              color: const Color(0xFF3A2408),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: <Widget>[
+                  const Expanded(
+                    child: Text(
+                      'Disconnected from host.',
+                      style: TextStyle(color: Colors.amberAccent, fontSize: 12),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onReconnect,
+                    child: const Text(
+                      'Reconnect',
+                      style: TextStyle(color: kCardClubGreen, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (errorMessage != null)
+            _buildErrorBanner(errorMessage, onClearError),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
                 return switch (mode) {
                   HostingMode.mode2DedicatedTable => MasterTableView(
                     publicView: publicView,
-                    gameLog: controllerState.gameLog,
+                    gameLog: gameLog,
+                    playerNames: playerNames,
                     compact: false,
                   ),
                   HostingMode.mode3PlayerDevice =>
@@ -108,22 +284,29 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
                         : _buildMode3PlayerLayout(
                             publicView: publicView,
                             playerView: playerView,
-                            gameLog: controllerState.gameLog,
-                            controller: controller,
+                            gameLog: gameLog,
+                            playerNames: playerNames,
                             constraints: constraints,
+                            onPlay: onPlay,
+                            onPass: onPass,
+                            onChallenge: onChallenge,
                           ),
                   HostingMode.mode1HostPlays =>
                     playerView == null
                         ? MasterTableView(
                             publicView: publicView,
-                            gameLog: controllerState.gameLog,
+                            gameLog: gameLog,
+                            playerNames: playerNames,
                           )
                         : _buildMode1HostPlaysLayout(
                             publicView: publicView,
                             playerView: playerView,
-                            gameLog: controllerState.gameLog,
-                            controller: controller,
+                            gameLog: gameLog,
+                            playerNames: playerNames,
                             constraints: constraints,
+                            onPlay: onPlay,
+                            onPass: onPass,
+                            onChallenge: onChallenge,
                           ),
                 };
               },
@@ -138,9 +321,64 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
     required BluffPublicView publicView,
     required BluffPlayerView playerView,
     required List<String> gameLog,
-    required BluffGameController controller,
+    required Map<String, String> playerNames,
     required BoxConstraints constraints,
+    required void Function(String, List<String>, Rank?) onPlay,
+    required void Function(String) onPass,
+    required void Function(String) onChallenge,
   }) {
+    // Option 1: Switchable Table / Card View (preserves host identity & hand)
+    if (_mode1Switchable) {
+      final isMyTurn =
+          publicView.winnerPlayerId == null &&
+          (publicView.isOpeningPlay ||
+              publicView.currentTurnPlayerId == playerView.playerId);
+      return Column(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: _mode1TabButton(
+                    label: 'Master Table',
+                    selected: !_mode1ShowingHand,
+                    onTap: () => setState(() => _mode1ShowingHand = false),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _mode1TabButton(
+                    label: isMyTurn ? 'My Hand • Your Turn' : 'My Hand',
+                    selected: _mode1ShowingHand,
+                    highlightDot: isMyTurn && !_mode1ShowingHand,
+                    onTap: () => setState(() => _mode1ShowingHand = true),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _mode1ShowingHand
+                ? _buildHand(
+                    playerView,
+                    playerNames,
+                    onPlay: onPlay,
+                    onPass: onPass,
+                    onChallenge: onChallenge,
+                  )
+                : MasterTableView(
+                    publicView: publicView,
+                    gameLog: gameLog,
+                    playerNames: playerNames,
+                    compact: false,
+                  ),
+          ),
+        ],
+      );
+    }
+
+    // Option 2: Half Table / Half Hand (wide side-by-side or phone vertical split)
     if (constraints.maxWidth >= 700) {
       return Row(
         children: <Widget>[
@@ -150,6 +388,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
               child: MasterTableView(
                 publicView: publicView,
                 gameLog: gameLog,
+                playerNames: playerNames,
                 compact: false,
               ),
             ),
@@ -167,7 +406,16 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
               ),
             ),
           ),
-          Expanded(flex: 6, child: _buildHand(playerView, controller)),
+          Expanded(
+            flex: 6,
+            child: _buildHand(
+              playerView,
+              playerNames,
+              onPlay: onPlay,
+              onPass: onPass,
+              onChallenge: onChallenge,
+            ),
+          ),
         ],
       );
     }
@@ -188,12 +436,64 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
               : MasterTableView(
                   publicView: publicView,
                   gameLog: gameLog,
+                  playerNames: playerNames,
                   compact: _mode1TableFraction < 0.5,
                 ),
         ),
         _buildMode1Handle(totalHeight, publicView),
-        Expanded(child: _buildHand(playerView, controller)),
+        Expanded(
+          child: _buildHand(
+            playerView,
+            playerNames,
+            onPlay: onPlay,
+            onPass: onPass,
+            onChallenge: onChallenge,
+          ),
+        ),
       ],
+    );
+  }
+
+  Widget _mode1TabButton({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    bool highlightDot = false,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF0A2414) : const Color(0xFF121212),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? kCardClubGreen : const Color(0xFF2A2A2A),
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            if (highlightDot) ...<Widget>[
+              const Icon(Icons.circle, size: 8, color: kCardClubGreen),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected ? kCardClubGreen : Colors.white70,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -256,15 +556,19 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
     required BluffPublicView publicView,
     required BluffPlayerView playerView,
     required List<String> gameLog,
-    required BluffGameController controller,
+    required Map<String, String> playerNames,
     required BoxConstraints constraints,
+    required void Function(String, List<String>, Rank?) onPlay,
+    required void Function(String) onPass,
+    required void Function(String) onChallenge,
   }) {
+    String nameOf(String id) => playerNames[id] ?? id;
     final declared = publicView.declaredRank;
     final turnText = publicView.winnerPlayerId != null
-        ? '${publicView.winnerPlayerId} Wins'
+        ? '${nameOf(publicView.winnerPlayerId!)} Wins'
         : publicView.isOpeningPlay
         ? 'Any Player'
-        : "${publicView.currentTurnPlayerId}'s Turn";
+        : "${nameOf(publicView.currentTurnPlayerId!)}'s Turn";
 
     return Column(
       children: <Widget>[
@@ -330,16 +634,25 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
               ? MasterTableView(
                   publicView: publicView,
                   gameLog: gameLog,
+                  playerNames: playerNames,
                   compact: true,
                 )
               : const SizedBox.shrink(),
         ),
-        Expanded(child: _buildHand(playerView, controller)),
+        Expanded(
+          child: _buildHand(
+            playerView,
+            playerNames,
+            onPlay: onPlay,
+            onPass: onPass,
+            onChallenge: onChallenge,
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildErrorBanner(String message, BluffGameController controller) {
+  Widget _buildErrorBanner(String message, VoidCallback onClear) {
     return Container(
       width: double.infinity,
       color: const Color(0xFF3A0D0D),
@@ -353,7 +666,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
             ),
           ),
           GestureDetector(
-            onTap: controller.clearError,
+            onTap: onClear,
             child: const Icon(Icons.close, color: Colors.white70, size: 16),
           ),
         ],
@@ -427,19 +740,19 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
 
   Widget _buildHand(
     BluffPlayerView playerView,
-    BluffGameController controller,
-  ) {
+    Map<String, String> playerNames, {
+    required void Function(String, List<String>, Rank?) onPlay,
+    required void Function(String) onPass,
+    required void Function(String) onChallenge,
+  }) {
     return HandView(
       playerView: playerView,
+      playerNames: playerNames,
       onPlay: (cardIds, declaredRank) {
-        controller.playCards(
-          playerId: playerView.playerId,
-          cardIds: cardIds,
-          declaredRank: declaredRank,
-        );
+        onPlay(playerView.playerId, cardIds, declaredRank);
       },
-      onPass: () => controller.pass(playerView.playerId),
-      onChallenge: () => controller.challenge(playerView.playerId),
+      onPass: () => onPass(playerView.playerId),
+      onChallenge: () => onChallenge(playerView.playerId),
     );
   }
 }
