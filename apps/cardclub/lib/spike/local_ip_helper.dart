@@ -100,6 +100,20 @@ Future<List<String>> discoverLocalIpv4Addresses() async {
   return candidates.map((c) => c.ip).toList(growable: false);
 }
 
+/// On a client phone connected to a host's mobile hotspot, the host phone
+/// acts as the Wi-Fi gateway. Returns the gateway IPv4 address if available.
+Future<String?> discoverHotspotGatewayIp() async {
+  try {
+    final gw = await NetworkInfo().getWifiGatewayIP();
+    if (gw != null && gw.isNotEmpty && !gw.startsWith('127.')) {
+      return gw;
+    }
+  } on Object {
+    // Ignore platform errors.
+  }
+  return null;
+}
+
 class _ScoredCandidate {
   const _ScoredCandidate({required this.candidate, required this.score});
 

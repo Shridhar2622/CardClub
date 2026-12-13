@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/waiting_lobby_screen.dart';
+import 'package:cardclub/spike/local_ip_helper.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -53,15 +54,23 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
         throw const FormatException('Unrecognized QR code format.');
       }
       final ip = (decoded['ip'] as String? ?? '').trim();
+      final rawIps = decoded['ips'] as List<dynamic>? ?? const <dynamic>[];
+      final qrIps = rawIps.whereType<String>().toList(growable: false);
       final code = (decoded['joinCode'] as String? ?? '').trim();
       final port = (decoded['port'] as num?)?.toInt() ?? 8765;
       if (ip.isEmpty || code.length != 4) {
         throw const FormatException('Incomplete room details in QR code.');
       }
+      final gatewayIp = await discoverHotspotGatewayIp();
       _ipController.text = ip;
       _portController.text = '$port';
       _codeController.text = code;
-      await _connectAndEnter(hostIp: ip, joinCode: code, port: port);
+      await _connectAndEnter(
+        hostIp: ip,
+        joinCode: code,
+        port: port,
+        fallbackIps: <String>[...qrIps, ?gatewayIp],
+      );
     } on Object {
       setState(() {
         _validationError = 'That QR code is not a valid CardClub session. Ask the host to show the room QR again or enter the code manually.';
@@ -90,14 +99,36 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
     }
 
     final port = int.tryParse(_portController.text.trim()) ?? 8765;
+    final gatewayIp = await discoverHotspotGatewayIp();
     setState(() => _validationError = null);
-    await _connectAndEnter(hostIp: ip, joinCode: code, port: port);
+    await _connectAndEnter(
+      hostIp: ip,
+      joinCode: code,
+      port: port,
+      fallbackIps: <String>[?gatewayIp],
+    );
+  }
+
+  Future<void> _detectGatewayIp() async {
+    final gw = await discoverHotspotGatewayIp();
+    if (!mounted) return;
+    if (gw != null) {
+      setState(() {
+        _ipController.text = gw;
+        _validationError = null;
+      });
+    } else {
+      setState(() {
+        _validationError = 'Could not detect hotspot gateway IP. Connect to the host Wi-Fi/hotspot first.';
+      });
+    }
   }
 
   Future<void> _connectAndEnter({
     required String hostIp,
     required String joinCode,
     required int port,
+    List<String> fallbackIps = const <String>[],
   }) async {
     final name = _nameController.text.trim().isEmpty
         ? 'Player'
@@ -109,6 +140,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
           hostIp: hostIp,
           joinCode: joinCode,
           port: port,
+          fallbackIps: fallbackIps,
         );
     if (!ok || !mounted) return;
 
@@ -248,13 +280,18 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
             enabled: !session.isBusy,
             keyboardType: TextInputType.url,
             style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Host IP (e.g. 192.168.43.1)',
-              labelStyle: TextStyle(color: Colors.white60),
-              enabledBorder: OutlineInputBorder(
+              labelStyle: const TextStyle(color: Colors.white60),
+              suffixIcon: IconButton(
+                tooltip: 'Auto-detect Hotspot Host IP',
+                icon: const Icon(Icons.my_location, color: kCardClubGreen),
+                onPressed: session.isBusy ? null : _detectGatewayIp,
+              ),
+              enabledBorder: const OutlineInputBorder(
                 borderSide: BorderSide(color: Color(0xFF333333)),
               ),
-              focusedBorder: OutlineInputBorder(
+              focusedBorder: const OutlineInputBorder(
                 borderSide: BorderSide(color: kCardClubGreen),
               ),
             ),

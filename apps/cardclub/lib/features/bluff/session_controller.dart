@@ -159,87 +159,98 @@ class SessionController extends Notifier<SessionUiState> {
     state = state.copyWith(selectedHostIp: ip);
   }
 
-  /// Connects to a remote host over WebSocket and waits for `joined` + `lobby_update`.
+  /// Re-scans local network interfaces (useful if hotspot/client connected
+  /// after the Host Lobby was opened).
+  Future<void> refreshHostIps() async {
+    if (!state.isHost) return;
+    final ips = await discoverLocalIpCandidates();
+    final current = state.selectedHostIp;
+    final stillValid = current != null && ips.any((c) => c.ip == current);
+    state = state.copyWith(
+      hostIps: ips,
+      selectedHostIp: stillValid
+          ? current
+          : (ips.isNotEmpty ? ips.first.ip : null),
+    );
+  }
+
+  /// Connects to a remote host over WebSocket, optionally trying multiple
+  /// [fallbackIps] (e.g. QR candidate list + hotspot gateway IP) if the primary
+  /// [hostIp] is unreachable.
   Future<bool> joinRemote({
     required String playerName,
     required String hostIp,
     required String joinCode,
     int port = 8765,
+    List<String> fallbackIps = const <String>[],
   }) async {
     await _cleanup();
     state = SessionUiState(isHost: false, isBusy: true, port: port);
 
-    try {
-      final client = BluffSessionClient(
-        playerName: playerName,
-        joinCode: joinCode,
-        host: hostIp,
-        port: port,
-      );
-      _client = client;
-      _clientSub = client.snapshots.listen((snap) {
-        state = state.copyWith(snapshot: snap, diagnostics: snap.diagnostics);
-      });
+    final orderedIps = <String>{
+      if (hostIp.trim().isNotEmpty) hostIp.trim(),
+      ...fallbackIps.map((e) => e.trim()).where((e) => e.isNotEmpty),
+    }.toList(growable: false);
 
-      await client.connect(timeout: const Duration(seconds: 8));
-      state = state.copyWith(
-        isBusy: false,
-        snapshot: client.currentSnapshot,
-        diagnostics: client.currentSnapshot.diagnostics,
-        clearError: true,
-      );
-      return true;
-    } on TimeoutException {
-      final diag =
-          _client?.currentSnapshot.diagnostics ??
-          const <ConnectionDiagnosticEntry>[];
-      await _cleanup();
-      state = SessionUiState(
-        isHost: false,
-        isBusy: false,
-        diagnostics: diag,
-        localError:
-            'Could not reach host at $hostIp:$port (timed out). Make sure both devices are on the same hotspot or Wi-Fi.',
-      );
-      return false;
-    } on SocketException catch (e) {
-      final diag =
-          _client?.currentSnapshot.diagnostics ??
-          const <ConnectionDiagnosticEntry>[];
-      await _cleanup();
-      state = SessionUiState(
-        isHost: false,
-        isBusy: false,
-        diagnostics: diag,
-        localError:
-            'Host unreachable at $hostIp:$port (${e.message}). Check the Host IP and hotspot connection.',
-      );
-      return false;
-    } on StateError catch (e) {
-      final diag =
-          _client?.currentSnapshot.diagnostics ??
-          const <ConnectionDiagnosticEntry>[];
-      await _cleanup();
-      state = SessionUiState(
-        isHost: false,
-        isBusy: false,
-        diagnostics: diag,
-        localError: e.message,
-      );
-      return false;
-    } on Object catch (e) {
-      final diag =
-          _client?.currentSnapshot.diagnostics ??
-          const <ConnectionDiagnosticEntry>[];
-      await _cleanup();
-      state = SessionUiState(
-        isHost: false,
-        isBusy: false,
-        diagnostics: diag,
-        localError: 'Failed to join session: $e',
-      );
-      return false;
+    Object? lastError;
+    List<ConnectionDiagnosticEntry> lastDiag =
+        const <ConnectionDiagnosticEntry>[];
+
+    for (final candidateIp in orderedIps) {
+      try {
+        final client = BluffSessionClient(
+          playerName: playerName,
+          joinCode: joinCode,
+          host: candidateIp,
+          port: port,
+        );
+        _client = client;
+        _clientSub = client.snapshots.listen((snap) {
+          state = state.copyWith(snapshot: snap, diagnostics: snap.diagnostics);
+        });
+
+        await client.connect(
+          timeout: orderedIps.length > 1
+              ? const Duration(seconds: 4)
+              : const Duration(seconds: 8),
+        );
+        state = state.copyWith(
+          isBusy: false,
+          snapshot: client.currentSnapshot,
+          diagnostics: client.currentSnapshot.diagnostics,
+          clearError: true,
+        );
+        return true;
+      } on Object catch (e) {
+        lastError = e;
+        lastDiag = _client?.currentSnapshot.diagnostics ?? lastDiag;
+        await _cleanup();
+        if (e is StateError) break;
+      }
     }
+
+    final String message;
+    if (lastError is TimeoutException) {
+      message =
+          'Could not reach host at ${orderedIps.join(", ")}:$port (timed out). '
+          'Make sure both devices are on the same hotspot, VPN is OFF, and the Host IP matches the hotspot interface.';
+    } else if (lastError is SocketException) {
+      message =
+          'Host unreachable at ${orderedIps.join(", ")}:$port (${lastError.message}). '
+          'Check the Host IP, turn off any VPN, and verify hotspot connection.';
+    } else if (lastError is StateError) {
+      message = lastError.message;
+    } else {
+      message = 'Failed to join session: $lastError';
+    }
+
+    state = SessionUiState(
+      isHost: false,
+      isBusy: false,
+      diagnostics: lastDiag,
+      localError: message,
+    );
+    return false;
   }
 
   /// Attempts to reconnect using the stored `playerId` & `reconnectToken`.

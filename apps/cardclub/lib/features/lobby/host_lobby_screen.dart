@@ -25,6 +25,8 @@ class HostLobbyScreen extends ConsumerStatefulWidget {
 }
 
 class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
+  Timer? _ipRefreshTimer;
+
   @override
   void initState() {
     super.initState();
@@ -37,6 +39,19 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
         );
       }
     });
+    _ipRefreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted) {
+        unawaited(
+          ref.read(sessionControllerProvider.notifier).refreshHostIps(),
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _ipRefreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _cancelHosting() async {
@@ -68,6 +83,10 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
         : jsonEncode(<String, dynamic>{
             'v': 1,
             'ip': ip ?? '',
+            'ips': session.hostIps
+                .where((c) => c.category != 'cellular' && c.category != 'vpn')
+                .map((c) => c.ip)
+                .toList(growable: false),
             'port': session.port,
             'sessionId': lobby.sessionId,
             'joinCode': lobby.joinCode,
@@ -217,11 +236,38 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                           ),
                         const SizedBox(height: 10),
                         if (ip != null)
-                          Text(
-                            'Host: $ip:${session.port}',
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                'Host: $ip:${session.port}',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Refresh IPs',
+                                icon: const Icon(
+                                  Icons.refresh,
+                                  size: 16,
+                                  color: kCardClubGreen,
+                                ),
+                                onPressed: () =>
+                                    unawaited(controller.refreshHostIps()),
+                              ),
+                            ],
+                          ),
+                        if (session.hostIps.any((c) => c.category == 'vpn'))
+                          const Padding(
+                            padding: EdgeInsets.only(top: 4),
+                            child: Text(
+                              'VPN detected — turn OFF VPN if other phones cannot connect.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.amberAccent,
+                                fontSize: 11,
+                              ),
                             ),
                           ),
                         if (ip != null && ip.startsWith('10.0.2.'))
