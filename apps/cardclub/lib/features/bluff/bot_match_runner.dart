@@ -1,0 +1,541 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:cardclub/features/bluff/card_formatters.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:game_engine/game_engine.dart';
+import 'package:shared_models/shared_models.dart';
+
+/// Bot turn pacing modes.
+enum BotSpeed {
+  /// Comfortable human-readable pacing (~1000 ms per bot turn).
+  normal(Duration(milliseconds: 1000)),
+
+  /// Fast Test Mode pacing (~150 ms per bot turn).
+  fast(Duration(milliseconds: 150));
+
+  const BotSpeed(this.delay);
+
+  /// Delay before each scheduled bot turn.
+  final Duration delay;
+}
+
+/// Deterministic debug scenarios for Fast Test Mode (dev-only).
+enum BotDebugScenario {
+  bluffChallenge,
+  truthfulChallenge,
+  largePile,
+  consecutivePasses,
+  finalCardWindow,
+  winnerDeclared,
+}
+
+/// Immutable state exposed by [BotMatchRunner].
+///
+/// The authoritative [_engineState] is private so UI widgets can only consume
+/// [publicView] and [humanView].
+class BotMatchState {
+  /// Creates an empty bot match state.
+  const BotMatchState({
+    this.humanPlayerId = 'You',
+    this.speed = BotSpeed.normal,
+    this.seed = 42,
+    this.deckCount = 1,
+    this.paused = false,
+    this.animationBusy = false,
+    this.gameLog = const <String>[],
+    this.errorMessage,
+  }) : _engineState = null,
+       _lastConfig = null;
+
+  const BotMatchState._withEngine(
+    this._engineState, {
+    required this._lastConfig,
+    required this.humanPlayerId,
+    required this.speed,
+    required this.seed,
+    required this.deckCount,
+    required this.paused,
+    required this.animationBusy,
+    required this.gameLog,
+    this.errorMessage,
+  });
+
+  final BluffState? _engineState;
+  final BluffConfig? _lastConfig;
+
+  /// Human player's seat ID.
+  final String humanPlayerId;
+
+  /// Current bot turn speed.
+  final BotSpeed speed;
+
+  /// Seed used to initialize the current match.
+  final int seed;
+
+  /// Number of decks in the current match.
+  final int deckCount;
+
+  /// Whether automatic bot turns are paused.
+  final bool paused;
+
+  /// Hook for future animation coordination; pauses bot scheduling while true.
+  final bool animationBusy;
+
+  /// Human-readable game log (newest first).
+  final List<String> gameLog;
+
+  /// Latest action error, if any.
+  final String? errorMessage;
+
+  /// Whether a bot match is active.
+  bool get hasGame => _engineState != null;
+
+  /// Public table projection (`publicView()`).
+  BluffPublicView? get publicView => _engineState?.publicView();
+
+  /// Human player's private projection (`viewFor(humanPlayerId)`).
+  BluffPlayerView? get humanView => _engineState?.viewFor(humanPlayerId);
+
+  /// Whether it is currently the human player's turn to act.
+  bool get isHumanTurn {
+    final s = _engineState;
+    if (s == null || s.winnerPlayerId != null) return false;
+    return s.isOpeningPlay || s.currentTurnPlayerId == humanPlayerId;
+  }
+
+  /// Returns a copy with updated fields.
+  BotMatchState copyWith({
+    BluffState? engineState,
+    BluffConfig? lastConfig,
+    String? humanPlayerId,
+    BotSpeed? speed,
+    int? seed,
+    int? deckCount,
+    bool? paused,
+    bool? animationBusy,
+    List<String>? gameLog,
+    String? errorMessage,
+    bool clearError = false,
+  }) {
+    return BotMatchState._withEngine(
+      engineState ?? _engineState,
+      lastConfig: lastConfig ?? _lastConfig,
+      humanPlayerId: humanPlayerId ?? this.humanPlayerId,
+      speed: speed ?? this.speed,
+      seed: seed ?? this.seed,
+      deckCount: deckCount ?? this.deckCount,
+      paused: paused ?? this.paused,
+      animationBusy: animationBusy ?? this.animationBusy,
+      gameLog: gameLog ?? this.gameLog,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
+/// Riverpod provider for [BotMatchRunner].
+final botMatchProvider = NotifierProvider<BotMatchRunner, BotMatchState>(
+  BotMatchRunner.new,
+);
+
+/// Dedicated runner managing offline bot scheduling, generation-guarded
+/// timers, and deterministic Fast Test Mode scenarios.
+class BotMatchRunner extends Notifier<BotMatchState> {
+  static const List<String> _defaultBotNames = <String>[
+    'Bot Alex',
+    'Bot Sam',
+    'Bot Max',
+    'Bot Leo',
+    'Bot Nina',
+    'Bot Kai',
+    'Bot Zara',
+  ];
+
+  final BluffBotStrategy _bot = const BalancedBluffBot();
+  Timer? _botTimer;
+  int _generation = 0;
+  late Random _botRandom;
+
+  /// Builds player IDs (`You`, `Bot Alex`, ...) for [totalPlayers] (`>= 2`).
+  static List<String> buildPlayerNames(int totalPlayers) {
+    final count = totalPlayers < 2 ? 2 : totalPlayers;
+    return List<String>.generate(count, (i) {
+      if (i == 0) return 'You';
+      final botIndex = i - 1;
+      if (botIndex < _defaultBotNames.length) {
+        return _defaultBotNames[botIndex];
+      }
+      return 'Bot ${botIndex + 1}';
+    }, growable: false);
+  }
+
+  @override
+  BotMatchState build() {
+    _botRandom = Random(42);
+    ref.onDispose(_cancelTimerAndBumpGeneration);
+    return const BotMatchState();
+  }
+
+  void _cancelTimerAndBumpGeneration() {
+    _generation++;
+    _botTimer?.cancel();
+    _botTimer = null;
+  }
+
+  /// Starts a new offline bot match.
+  void startMatch({
+    required BluffConfig config,
+    required BotSpeed speed,
+    required int seed,
+    bool startPaused = false,
+  }) {
+    _cancelTimerAndBumpGeneration();
+    _botRandom = Random(seed);
+    final engineState = BluffEngine.newGame(config, random: Random(seed));
+    state = BotMatchState._withEngine(
+      engineState,
+      lastConfig: config,
+      humanPlayerId: config.playerIds.first,
+      speed: speed,
+      seed: seed,
+      deckCount: config.deckCount,
+      paused: startPaused,
+      animationBusy: false,
+      gameLog: const <String>['Bot match started — you may lead first'],
+    );
+    _scheduleNextBotIfNeeded();
+  }
+
+  /// Restarts the current match using the exact same initial [seed] & config.
+  void restartSameSeed() {
+    final cfg = state._lastConfig;
+    if (cfg == null) return;
+    startMatch(
+      config: cfg,
+      speed: state.speed,
+      seed: state.seed,
+      startPaused: state.paused,
+    );
+  }
+
+  /// Stops the match and cancels any pending bot timer.
+  void stopMatch() {
+    _cancelTimerAndBumpGeneration();
+    state = const BotMatchState();
+  }
+
+  /// Pauses automatic bot execution.
+  void pause() {
+    _botTimer?.cancel();
+    _botTimer = null;
+    state = state.copyWith(paused: true);
+  }
+
+  /// Resumes automatic bot execution and schedules the next bot turn if active.
+  void resume() {
+    state = state.copyWith(paused: false);
+    _scheduleNextBotIfNeeded();
+  }
+
+  /// Updates bot speed (`normal` / `fast`).
+  void setSpeed(BotSpeed speed) {
+    state = state.copyWith(speed: speed);
+    if (!state.paused) {
+      _botTimer?.cancel();
+      _botTimer = null;
+      _scheduleNextBotIfNeeded();
+    }
+  }
+
+  /// Coordinates future animations so bots never act mid-animation.
+  void setAnimationBusy(bool busy) {
+    state = state.copyWith(animationBusy: busy);
+    if (busy) {
+      _botTimer?.cancel();
+      _botTimer = null;
+    } else {
+      _scheduleNextBotIfNeeded();
+    }
+  }
+
+  /// Manually advances exactly one bot turn (for Fast Test Mode stepping).
+  void stepOneBotTurn() {
+    _botTimer?.cancel();
+    _botTimer = null;
+    _executeBotTurn(expectedGeneration: _generation, ignorePause: true);
+  }
+
+  /// Human player dispatches Play.
+  void humanPlay(List<String> cardIds, Rank? declaredRank) {
+    _applyAndAdvance(
+      PlayCardsAction(
+        playerId: state.humanPlayerId,
+        cardIds: cardIds,
+        declaredRank: declaredRank,
+      ),
+    );
+  }
+
+  /// Human player dispatches Pass.
+  void humanPass() {
+    _applyAndAdvance(PassAction(playerId: state.humanPlayerId));
+  }
+
+  /// Human player dispatches Challenge.
+  void humanChallenge() {
+    _applyAndAdvance(ChallengeAction(playerId: state.humanPlayerId));
+  }
+
+  /// Clears displayed error message.
+  void clearError() {
+    state = state.copyWith(clearError: true);
+  }
+
+  /// Loads a deterministic [BotDebugScenario] using valid [BluffEngine] states.
+  void loadDebugScenario(BotDebugScenario scenario) {
+    _cancelTimerAndBumpGeneration();
+    _botRandom = Random(777);
+
+    PlayingCard c(String id, Suit s, Rank r) =>
+        PlayingCard(cardId: id, suit: s, rank: r);
+
+    var s = BluffEngine.fromHands(
+      playerIds: const <String>['You', 'Bot Alex', 'Bot Sam', 'Bot Max'],
+      direction: TurnDirection.clockwise,
+      hands: <String, List<PlayingCard>>{
+        'You': <PlayingCard>[
+          c('y1', Suit.spades, Rank.ace),
+          c('y2', Suit.hearts, Rank.king),
+          c('y3', Suit.clubs, Rank.five),
+        ],
+        'Bot Alex': <PlayingCard>[
+          c('a1', Suit.diamonds, Rank.two),
+          c('a2', Suit.clubs, Rank.three),
+          c('a3', Suit.spades, Rank.four),
+        ],
+        'Bot Sam': <PlayingCard>[
+          c('s1', Suit.hearts, Rank.ace),
+          c('s2', Suit.spades, Rank.queen),
+          c('s3', Suit.diamonds, Rank.six),
+        ],
+        'Bot Max': <PlayingCard>[
+          c('m1', Suit.clubs, Rank.ace),
+          c('m2', Suit.diamonds, Rank.seven),
+          c('m3', Suit.hearts, Rank.eight),
+        ],
+      },
+    );
+
+    final log = <String>[];
+    switch (scenario) {
+      case BotDebugScenario.bluffChallenge:
+        // Bot Alex bluffs 2 as Ace; You can Challenge on your turn!
+        s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'Bot Alex',
+            cardIds: <String>['a1'],
+            declaredRank: Rank.ace,
+          ),
+        ).state;
+        s = BluffEngine.apply(s, const PassAction(playerId: 'Bot Sam')).state;
+        s = BluffEngine.apply(s, const PassAction(playerId: 'Bot Max')).state;
+        log.add('Scenario: Bot Alex bluffed Ace — tap Challenge!');
+      case BotDebugScenario.truthfulChallenge:
+        // Bot Sam plays Ace truthfully; You can Challenge on your turn!
+        s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'Bot Sam',
+            cardIds: <String>['s1'],
+            declaredRank: Rank.ace,
+          ),
+        ).state;
+        s = BluffEngine.apply(s, const PassAction(playerId: 'Bot Max')).state;
+        log.add('Scenario: Bot Sam played Ace truthfully — tap Challenge!');
+      case BotDebugScenario.largePile:
+        s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'Bot Alex',
+            cardIds: <String>['a1', 'a2'],
+            declaredRank: Rank.ace,
+          ),
+        ).state;
+        s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'Bot Sam',
+            cardIds: <String>['s1', 's2'],
+            declaredRank: Rank.ace,
+          ),
+        ).state;
+        s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'Bot Max',
+            cardIds: <String>['m1', 'm2'],
+            declaredRank: Rank.ace,
+          ),
+        ).state;
+        log.add('Scenario: 6-card pile accumulated — your turn!');
+      case BotDebugScenario.consecutivePasses:
+        s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'Bot Alex',
+            cardIds: <String>['a1'],
+            declaredRank: Rank.two,
+          ),
+        ).state;
+        s = BluffEngine.apply(s, const PassAction(playerId: 'Bot Sam')).state;
+        s = BluffEngine.apply(s, const PassAction(playerId: 'Bot Max')).state;
+        log.add('Scenario: 2 passes — Pass now so Bot Alex gets final pass!');
+      case BotDebugScenario.finalCardWindow:
+        s = BluffEngine.fromHands(
+          playerIds: const <String>['You', 'Bot Alex', 'Bot Sam'],
+          direction: TurnDirection.clockwise,
+          hands: <String, List<PlayingCard>>{
+            'You': <PlayingCard>[c('y1', Suit.spades, Rank.ace)],
+            'Bot Alex': <PlayingCard>[
+              c('a1', Suit.diamonds, Rank.king),
+              c('a2', Suit.clubs, Rank.four),
+            ],
+            'Bot Sam': <PlayingCard>[c('s1', Suit.hearts, Rank.seven)],
+          },
+        );
+        s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'Bot Sam',
+            cardIds: <String>['s1'],
+            declaredRank: Rank.seven,
+          ),
+        ).state;
+        log.add('Scenario: Bot Sam played final card — Challenge or Pass!');
+      case BotDebugScenario.winnerDeclared:
+        s = BluffEngine.fromHands(
+          playerIds: const <String>['You', 'Bot Alex', 'Bot Sam'],
+          direction: TurnDirection.clockwise,
+          hands: <String, List<PlayingCard>>{
+            'You': <PlayingCard>[c('y1', Suit.spades, Rank.ace)],
+            'Bot Alex': <PlayingCard>[c('a1', Suit.diamonds, Rank.king)],
+            'Bot Sam': <PlayingCard>[c('s1', Suit.hearts, Rank.seven)],
+          },
+        );
+        s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'You',
+            cardIds: <String>['y1'],
+            declaredRank: Rank.ace,
+          ),
+        ).state;
+        s = BluffEngine.apply(
+          s,
+          const ChallengeAction(playerId: 'Bot Alex'),
+        ).state;
+        log.add('Scenario: You won after truthful final play!');
+    }
+
+    state = BotMatchState._withEngine(
+      s,
+      lastConfig: null,
+      humanPlayerId: 'You',
+      speed: BotSpeed.fast,
+      seed: 777,
+      deckCount: 1,
+      paused: true,
+      animationBusy: false,
+      gameLog: log,
+    );
+  }
+
+  void _applyAndAdvance(BluffAction action) {
+    final current = state._engineState;
+    if (current == null) return;
+
+    try {
+      final result = BluffEngine.apply(current, action);
+      final entries = result.events.map(_formatEvent).toList();
+      final updatedLog = <String>[...entries.reversed, ...state.gameLog];
+      state = state.copyWith(
+        engineState: result.state,
+        gameLog: updatedLog.take(30).toList(growable: false),
+        clearError: true,
+      );
+      if (result.state.winnerPlayerId != null) {
+        _botTimer?.cancel();
+        _botTimer = null;
+        return;
+      }
+      _scheduleNextBotIfNeeded();
+    } on BluffInvalidActionException catch (e) {
+      state = state.copyWith(errorMessage: e.message);
+    }
+  }
+
+  void _scheduleNextBotIfNeeded() {
+    final current = state._engineState;
+    if (current == null ||
+        current.winnerPlayerId != null ||
+        state.paused ||
+        state.animationBusy) {
+      return;
+    }
+
+    final actor = current.currentTurnPlayerId;
+    if (actor == null || actor == state.humanPlayerId) {
+      return;
+    }
+
+    // Only one bot action can be scheduled at a time.
+    _botTimer?.cancel();
+    final expectedGen = _generation;
+    _botTimer = Timer(state.speed.delay, () {
+      _executeBotTurn(expectedGeneration: expectedGen);
+    });
+  }
+
+  void _executeBotTurn({
+    required int expectedGeneration,
+    bool ignorePause = false,
+  }) {
+    if (expectedGeneration != _generation) return;
+    final current = state._engineState;
+    if (current == null || current.winnerPlayerId != null) return;
+    if (!ignorePause && (state.paused || state.animationBusy)) return;
+
+    final actor = current.currentTurnPlayerId;
+    if (actor == null || actor == state.humanPlayerId) return;
+
+    // Bot sees ONLY its own BluffPlayerView (never BluffState or other hands).
+    final botView = current.viewFor(actor);
+    final action = _bot.decide(
+      botView,
+      random: _botRandom,
+      deckCount: state.deckCount,
+    );
+    _applyAndAdvance(action);
+  }
+
+  String _formatEvent(BluffEvent event) {
+    return switch (event) {
+      CardsPlayedEvent(:final playerId, :final count, :final declaredRank) =>
+        '$playerId played $count card(s) — Declared: ${rankShortLabel(declaredRank)}',
+      PlayerPassedEvent(:final playerId) => '$playerId passed',
+      PileDiscardedEvent(:final discardedCount, :final nextStarterPlayerId) =>
+        'Pile ($discardedCount) discarded — $nextStarterPlayerId starts next round',
+      ChallengeResolvedEvent(
+        :final challengerId,
+        :final challengedPlayerId,
+        :final wasBluff,
+        :final pileSizeCollected,
+      ) =>
+        wasBluff
+            ? '$challengerId caught $challengedPlayerId bluffing! ($challengedPlayerId took $pileSizeCollected)'
+            : '$challengerId challenged $challengedPlayerId — truthful! ($challengerId took $pileSizeCollected)',
+      GameWonEvent(:final winnerPlayerId) => '$winnerPlayerId wins the game!',
+    };
+  }
+}

@@ -46,3 +46,52 @@ All checks were run after the final code edit:
 2. **Verify Lobby Sync:** Host starts **Host Game** → Joiner joins via QR or `4-Digit Room Code + Host IP` → verify **both** Host and Joiner immediately show the same 2 players.
 3. **Verify Player Counting & Start:** Open **Configure Game** on Host → verify `Mode 1: Host Plays` shows `Eligible Players (2)` and enables **Start Game**; verify `Mode 2: Master Table` shows `Eligible Players (1)` and disables **Start Game** with `"Waiting for at least 2 players."`.
 4. **Play a Complete Bluff Game:** Start in Mode 1 → test switching between **Table / Card Tabs** and **Half Table / Half Hand** on the host → play turns, pass, challenge a bluff, verify challenger-only reveal, and finish a game to a winner.
+
+## 5. Offline Bot Mode & Fast Test Mode
+
+### Architecture Decisions
+
+1. **Pure-Dart `BluffBotStrategy` & `BalancedBluffBot` (`packages/game_engine/lib/src/bluff_bot.dart`):**
+   - Bots consume **only** their own `BluffPlayerView` (`hand`, `pileCount`, `declaredRank`, `lastPlay`, `pendingWinnerPlayerId`, `players`, `winnerPlayerId`) plus `deckCount`. They never read `BluffState` or other players' hands.
+   - Multi-deck card-counting checks `(deckCount * 4) - ownRankCount < lastPlay.cardCount` to catch mathematically impossible claims.
+   - Handles `pendingWinnerPlayerId` challenge windows cleanly (no illegal `Play` during a final-card challenge window) and uses seedable `Random` for deterministic replay.
+2. **Dedicated `BotMatchRunner` (`apps/cardclub/lib/features/bluff/bot_match_runner.dart`):**
+   - Riverpod `Notifier` managing a single `Timer` with a monotonic `_generation` counter so stale timers cannot fire after `restartSameSeed()`, `stopMatch()`, `pause()`, `winnerPlayerId != null`, or `dispose()`.
+   - Exposes `BotSpeed.normal` (1000 ms) and `BotSpeed.fast` (150 ms), `setAnimationBusy(bool)` coordination hook, `stepOneBotTurn()`, and 6 `kDebugMode`-only `BotDebugScenario`s (`bluffChallenge`, `truthfulChallenge`, `largePile`, `consecutivePasses`, `finalCardWindow`, `winnerDeclared`) built via `BluffEngine`.
+3. **Setup & Gameplay UI (`apps/cardclub/lib/features/lobby/bot_setup_screen.dart`, `main.dart`, `bluff_game_screen.dart`):**
+   - Added **Play with Bots** on `CardClubHomeScreen` -> `BotSetupScreen` (minimum 2 players, default 4, no artificial 6-player cap, live roster preview, Normal/Fast speed, deck count, Equal All / Fixed Count distribution, Clockwise / Anticlockwise, and `kDebugMode`-only collapsible Fast Test Mode panel).
+   - `BluffGameScreen(isBotMode: true)` reuses Mode 1's Switchable Table/Card Tabs and Expandable Half Table/Half Hand layouts, with a `kDebugMode`-only Fast Test bar (`SEED`, `Pause`/`Resume`, `Step Bot`, `Restart Seed`, `Speed` toggle).
+4. **Scope Kept Strict:** No Challenge Reveal animation or Accelerating Collection Animation implemented yet; Phase 3 remains open on `phase-3-bluff-ui`.
+
+### Files Added / Modified
+
+- `packages/game_engine/lib/src/bluff_bot.dart` (new)
+- `packages/game_engine/lib/game_engine.dart` (exported `bluff_bot.dart`)
+- `packages/game_engine/test/bluff_bot_test.dart` (new)
+- `apps/cardclub/lib/features/bluff/bot_match_runner.dart` (new)
+- `apps/cardclub/lib/features/lobby/bot_setup_screen.dart` (new)
+- `apps/cardclub/lib/main.dart` (added `Play with Bots` entry)
+- `apps/cardclub/lib/features/bluff/bluff_game_screen.dart` (added `isBotMode` + `kDebugMode` Fast Test bar)
+- `apps/cardclub/test/bot_mode_test.dart` (new)
+
+### Verification Results (Post-Bot-Mode)
+
+| Check | Result | Notes |
+|---|---|---|
+| `dart format --output=none --set-exit-if-changed .` | Passed | 51 files checked, 0 changes |
+| `dart analyze --fatal-infos` | Passed | No issues found |
+| `flutter analyze --fatal-infos` (`apps/cardclub`) | Passed | No issues found |
+| `flutter test` (`apps/cardclub`) | Passed | 20/20 passed (includes `bot_mode_test.dart` & multiplayer regressions) |
+| `dart test packages/shared_models packages/card_engine packages/game_engine packages/networking` | Passed | 49/49 passed (includes 26/26 in `game_engine` with `bluff_bot_test.dart`) |
+
+### Known Limitations
+
+- Only one balanced bot strategy (`BalancedBluffBot`) is implemented; difficulty presets are deferred.
+- Challenge Reveal & Accelerating Collection Animation are not yet implemented (deferred to the next unit after Bot Mode testing).
+
+### Manual PC / Emulator Testing Instructions
+
+1. Launch CardClub in debug mode on the Android emulator (no Wi-Fi or second device needed).
+2. Tap **Play with Bots** → test decrementing players to `2`, incrementing past `6`, toggling `Normal`/`Fast`, and tapping **Start Game**.
+3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
+4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).

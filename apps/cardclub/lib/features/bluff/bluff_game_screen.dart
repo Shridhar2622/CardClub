@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cardclub/features/bluff/bluff_controller.dart';
+import 'package:cardclub/features/bluff/bot_match_runner.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
@@ -19,11 +20,17 @@ import 'package:shared_models/shared_models.dart';
 /// - Mode 3: Player Device (primary Hand + compact status bar + expandable Table)
 class BluffGameScreen extends ConsumerStatefulWidget {
   /// Creates the Bluff game screen.
-  const BluffGameScreen({super.key, this.isMultiplayer = false});
+  const BluffGameScreen({
+    super.key,
+    this.isMultiplayer = false,
+    this.isBotMode = false,
+  });
 
-  /// Whether backed by live [sessionControllerProvider] (`true`) or local
-  /// dev-only [bluffControllerProvider] (`false`).
+  /// Whether backed by live [sessionControllerProvider] (`true`).
   final bool isMultiplayer;
+
+  /// Whether backed by offline [botMatchProvider] (`true`).
+  final bool isBotMode;
 
   @override
   ConsumerState<BluffGameScreen> createState() => _BluffGameScreenState();
@@ -42,7 +49,109 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
     if (widget.isMultiplayer) {
       return _buildMultiplayerScreen();
     }
+    if (widget.isBotMode) {
+      return _buildBotModeScreen();
+    }
     return _buildLocalDevScreen();
+  }
+
+  Widget _buildBotModeScreen() {
+    final botState = ref.watch(botMatchProvider);
+    final botRunner = ref.read(botMatchProvider.notifier);
+    final publicView = botState.publicView;
+    if (publicView == null) {
+      return const Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: Text(
+            'No active bot match.',
+            style: TextStyle(color: Colors.white),
+          ),
+        ),
+      );
+    }
+
+    return _buildScaffold(
+      mode: HostingMode.mode1HostPlays,
+      publicView: publicView,
+      playerView: botState.humanView,
+      gameLog: botState.gameLog,
+      playerNames: const <String, String>{},
+      connected: true,
+      errorMessage: botState.errorMessage,
+      onClearError: botRunner.clearError,
+      onReconnect: () {},
+      onLeaveOrNewGame: () {
+        botRunner.stopMatch();
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      },
+      onPlay: (_, cardIds, declaredRank) {
+        botRunner.humanPlay(cardIds, declaredRank);
+      },
+      onPass: (_) => botRunner.humanPass(),
+      onChallenge: (_) => botRunner.humanChallenge(),
+      devSeatHeader: kDebugMode
+          ? _buildBotFastTestBar(botState, botRunner)
+          : null,
+    );
+  }
+
+  Widget _buildBotFastTestBar(BotMatchState botState, BotMatchRunner runner) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: const BoxDecoration(
+        color: Color(0xFF0B0B0B),
+        border: Border(bottom: BorderSide(color: Color(0xFF1F1F1F))),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: <Widget>[
+            Text(
+              'SEED:${botState.seed}',
+              style: const TextStyle(color: Colors.amberAccent, fontSize: 11),
+            ),
+            const SizedBox(width: 8),
+            _miniDevBtn(
+              botState.paused ? 'Resume' : 'Pause',
+              botState.paused ? runner.resume : runner.pause,
+            ),
+            const SizedBox(width: 6),
+            _miniDevBtn('Step Bot', runner.stepOneBotTurn),
+            const SizedBox(width: 6),
+            _miniDevBtn('Restart Seed', runner.restartSameSeed),
+            const SizedBox(width: 6),
+            _miniDevBtn(
+              botState.speed == BotSpeed.fast ? 'Speed: Fast' : 'Speed: Normal',
+              () => runner.setSpeed(
+                botState.speed == BotSpeed.fast
+                    ? BotSpeed.normal
+                    : BotSpeed.fast,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _miniDevBtn(String label, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFF161616),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0xFF333333)),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(color: Colors.white70, fontSize: 11),
+        ),
+      ),
+    );
   }
 
   Widget _buildMultiplayerScreen() {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
+import 'package:cardclub/features/lobby/bot_setup_screen.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
 import 'package:cardclub/features/lobby/host_lobby_screen.dart';
 import 'package:cardclub/features/lobby/join_game_screen.dart';
@@ -186,6 +187,30 @@ class CardClubHomeScreen extends StatelessWidget {
                   icon: const Icon(Icons.qr_code_scanner),
                   label: const Text(
                     'Join Game',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    unawaited(
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const BotSetupScreen(),
+                        ),
+                      ),
+                    );
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: kCardClubGreen,
+                    side: BorderSide(
+                      color: kCardClubGreen.withValues(alpha: 0.5),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                  ),
+                  icon: const Icon(Icons.smart_toy_outlined),
+                  label: const Text(
+                    'Play with Bots',
                     style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
                   ),
                 ),
