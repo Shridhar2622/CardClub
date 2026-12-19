@@ -85,11 +85,85 @@ void main() {
       final badge = find.byKey(const ValueKey('badge_ace'));
       expect(find.byKey(const ValueKey('incoming_ace1')), findsOneWidget);
       expect(badge, findsNothing);
+      expect(find.text('+1'), findsNothing);
       await tester.pumpAndSettle();
+      expect(find.text('+1'), findsOneWidget);
       expect(
         find.descendant(of: badge, matching: find.text('2')),
         findsOneWidget,
       );
+      await tester.tap(find.byKey(const ValueKey('lower_ace')));
+      await tester.pumpAndSettle();
+      expect(find.text('+1'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'unseen rank survives scrolling and refresh with reduced motion',
+    (tester) async {
+      var state = BluffEngine.fromHands(
+        playerIds: const ['A', 'B', 'C'],
+        direction: TurnDirection.clockwise,
+        hands: {
+          'A': [
+            _c('k1', Suit.spades, Rank.king),
+            _c('k2', Suit.clubs, Rank.king),
+            _c('a', Suit.spades, Rank.ace),
+          ],
+          'B': [
+            for (final rank in Rank.values) _c(rank.name, Suit.hearts, rank),
+          ],
+          'C': [_c('q', Suit.clubs, Rank.queen)],
+        },
+      );
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: ['k1', 'k2'],
+          declaredRank: Rank.king,
+        ),
+      ).state;
+      Widget screen() => MaterialApp(
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: SizedBox(
+              width: 360,
+              child: HandView(
+                playerView: state.viewFor('B'),
+                onPlay: (_, _) {},
+                onPass: () {},
+                onChallenge: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      expect(find.text('+2'), findsNothing);
+      state = BluffEngine.apply(
+        state,
+        const ChallengeAction(playerId: 'B'),
+      ).state;
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      final marker = find.text('+2');
+      expect(marker.hitTestable(), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpWidget(screen());
+      await tester.fling(
+        find.byKey(const ValueKey('lower_three')),
+        const Offset(-140, 0),
+        4500,
+      );
+      await tester.pumpAndSettle();
+      expect(marker.hitTestable(), findsOneWidget);
+      await tester.tap(marker);
+      await tester.pumpAndSettle();
+      expect(marker, findsNothing);
+      expect(find.text('Selected: 0'), findsOneWidget);
     },
   );
 

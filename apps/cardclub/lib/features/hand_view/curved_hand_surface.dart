@@ -319,6 +319,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   Rank? _activeRank;
   late final _collection = CollectionMotion(vsync: this)..addListener(_rotate);
   List<PlayingCard> _incoming = const [];
+  final _unseen = <String>{};
 
   final ScrollController _upperScrollController = ScrollController();
   final ScrollController _lowerScrollController = ScrollController();
@@ -347,19 +348,31 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       _activeRank = null;
     }
     final validIds = widget.hand.map((c) => c.cardId).toSet();
+    final before = oldWidget.playerView;
+    final after = widget.playerView;
+    if (before?.playerId != after?.playerId ||
+        (before != null &&
+            after != null &&
+            before.publicView.currentTurnPlayerId == before.playerId &&
+            after.publicView.currentTurnPlayerId != after.playerId)) {
+      _unseen.clear();
+    }
+    _unseen.retainAll(validIds);
     final recipient = collectionRecipient(
       oldWidget.playerView?.publicView,
       widget.playerView?.publicView,
     );
     if (recipient != null &&
         recipient == widget.playerView?.playerId &&
-        recipient == oldWidget.playerView?.playerId &&
-        !MediaQuery.disableAnimationsOf(context)) {
+        recipient == oldWidget.playerView?.playerId) {
       final held = oldWidget.hand.map((c) => c.cardId).toSet();
       final added = widget.hand.where((c) => !held.contains(c.cardId)).toList();
       if (added.length == oldWidget.playerView!.publicView.pileCount) {
-        _incoming = added;
-        _collection.start(added.length);
+        _unseen.addAll(added.map((c) => c.cardId));
+        if (!MediaQuery.disableAnimationsOf(context)) {
+          _incoming = added;
+          _collection.start(added.length);
+        }
       }
     }
     if (_collection.isAnimating &&
@@ -453,6 +466,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required double lowerZoneTop,
     required double upperZoneTop,
   }) {
+    _acknowledge(group);
     if (group.count > 1 && _activeRank != group.rank) {
       setState(() => _activeRank = group.rank);
       if (!all && group.selected.isNotEmpty) return;
@@ -654,6 +668,14 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           }
         }
         int landed(int i) => waiting.contains(i) ? 0 : rankGroups[i].count;
+        final newCounts = [
+          for (var i = 0; i < rankGroups.length; i++)
+            waiting.contains(i)
+                ? 0
+                : rankGroups[i].unselectedCards
+                      .where((c) => _unseen.contains(c.cardId))
+                      .length,
+        ];
         final selectedCards = orderedSelectedCards(
           widget.hand,
           widget.selectedCardIds,
@@ -872,6 +894,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                 _buildLowerStackCard(
                                   group: rankGroups[i],
                                   waiting: landed(i) == 0,
+                                  highlighted: newCounts[i] > 0,
                                   slot: lowerLayout.slots[i],
                                   lowerCardWidth: lowerCardWidth,
                                   onTap: () => add(i),
@@ -909,6 +932,22 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                         count: landed(i),
                                         selected: rankGroups[i].selected.length,
                                       ),
+                                    ),
+                                  ),
+                              for (var i = 0; i < rankGroups.length; i++)
+                                if (newCounts[i] > 0)
+                                  Positioned(
+                                    key: ValueKey(
+                                      'received_${rankGroups[i].rank.name}',
+                                    ),
+                                    left: lowerLayout.slots[i].left,
+                                    top:
+                                        lowerLayout.slots[i].top +
+                                        lowerCardHeight -
+                                        36,
+                                    child: _ReceivedBadge(
+                                      count: newCounts[i],
+                                      onTap: () => _acknowledge(rankGroups[i]),
                                     ),
                                   ),
                               if (active >= 0) controls(active),
@@ -1044,7 +1083,16 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     );
   }
 
+  void _acknowledge(RankStackGroup group) {
+    if (_unseen.isEmpty) return;
+    // Pending cards are excluded from the visible group until they land.
+    setState(
+      () => _unseen.removeAll(group.unselectedCards.map((c) => c.cardId)),
+    );
+  }
+
   Widget _buildLowerStackCard({
+    required bool highlighted,
     required bool waiting,
     required RankStackGroup group,
     required FanSlot slot,
@@ -1072,14 +1120,27 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                 : 1,
             child: IgnorePointer(
               ignoring: waiting,
-              child: PlayingCardWidget(
-                card: group.representative,
-                width: lowerCardWidth,
-                isSelected: false,
-                liftOnSelect: false,
-                minimalHighlight: true,
-                onTap: onTap,
-                onLongPress: onLongPress,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    width: 3,
+                    color: highlighted ? kCardClubGreen : Colors.transparent,
+                  ),
+                  color: highlighted
+                      ? kCardClubGreen.withValues(alpha: 0.14)
+                      : Colors.transparent,
+                ),
+                child: PlayingCardWidget(
+                  card: group.representative,
+                  width: lowerCardWidth,
+                  isSelected: false,
+                  liftOnSelect: false,
+                  minimalHighlight: true,
+                  onTap: onTap,
+                  onLongPress: onLongPress,
+                ),
               ),
             ),
           ),
@@ -1090,6 +1151,42 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
 }
 
 double uiLerp(double a, double b, double t) => a + (b - a) * t;
+
+class _ReceivedBadge extends StatelessWidget {
+  const _ReceivedBadge({required this.count, required this.onTap});
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '$count new. Mark as seen',
+    button: true,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox.square(
+        dimension: 38,
+        child: Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+            decoration: BoxDecoration(
+              color: kCardClubGreen,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '+$count',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Colors.black,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 class _QuantityButton extends StatelessWidget {
   const _QuantityButton({

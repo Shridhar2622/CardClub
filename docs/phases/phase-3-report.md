@@ -96,6 +96,12 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.6 — Received card highlights
+
+The private fan tracks newly collected card IDs and shows a green outline and +N per rank after landing. Tap the badge to acknowledge without selecting. Using a stack also acknowledges it. Remaining marks clear when the local turn passes to another player.
+
+Both analyzers passed with fatal infos. All 28 Flutter and 50 Dart tests passed, including offscreen receipt, scrolling, refresh and reduced motion. Check badge reach and contrast on Android.
+
 ## 3C.5 — Sorted collection flights
 
 Live challenge resolutions send animated backs toward the recipient's public seat. Their private hand shows incoming cards flying into sorted slots, fading toward offscreen destinations. Launch intervals decrease and the batch takes at most 2.96 seconds. Badges update on arrival. Reduced motion skips the flights.
