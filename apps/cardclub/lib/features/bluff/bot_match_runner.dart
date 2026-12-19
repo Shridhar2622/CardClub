@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:cardclub/features/bluff/card_formatters.dart';
+import 'package:cardclub/features/bluff/collection_motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:game_engine/game_engine.dart';
 import 'package:shared_models/shared_models.dart';
@@ -510,8 +511,11 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     // Only one bot action can be scheduled at a time.
     _botTimer?.cancel();
     final expectedGen = _generation;
+    final challenge = current.publicView().lastChallengeSummary;
     final delay = state.speed == BotSpeed.fast
         ? state.speed.delay
+        : challenge != null
+        ? CollectionMotion.totalTime(challenge.pileSizeCollected)
         : Duration(milliseconds: 750 + Random(state.seed + _turn).nextInt(601));
     _botTimer = Timer(delay, () {
       _executeBotTurn(expectedGeneration: expectedGen);

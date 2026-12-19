@@ -34,6 +34,8 @@ class MasterTableView extends StatefulWidget {
   State<MasterTableView> createState() => _MasterTableState();
 }
 
+enum _Action { deal, play, pass, discard, challenge }
+
 class _MasterTableState extends State<MasterTableView>
     with SingleTickerProviderStateMixin {
   BluffPublicView get publicView => widget.publicView;
@@ -44,17 +46,63 @@ class _MasterTableState extends State<MasterTableView>
   final _seats = <String, GlobalKey>{};
   late final _motion = CollectionMotion(vsync: this);
   String? _recipient;
+  _Action? _action;
+  int _quantity = 0;
+  bool _initialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _motion.stop();
+      _action = null;
+    } else if (!_initialized && publicView.isOpeningPlay) {
+      _deal();
+    }
+    _initialized = true;
+  }
+
+  void _deal() {
+    final count = publicView.players.fold<int>(
+      0,
+      (sum, p) => sum + p.cardCount,
+    );
+    if (count > 0) _start(_Action.deal, count, 1550);
+  }
+
+  void _start(_Action action, int count, int ms, {String? seat}) {
+    _action = action;
+    _recipient = seat;
+    _quantity = count;
+    _motion.duration = Duration(milliseconds: ms);
+    _motion.forward(from: 0);
+  }
 
   @override
   void didUpdateWidget(MasterTableView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final id = collectionRecipient(oldWidget.publicView, publicView);
-    if (id != null && !MediaQuery.disableAnimationsOf(context)) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    final before = oldWidget.publicView;
+    final id = collectionRecipient(before, publicView);
+    if (id != null) {
+      _action = _Action.challenge;
       _recipient = id;
-      _motion.start(oldWidget.publicView.pileCount);
-    } else if (publicView.lastChallengeSummary == null) {
-      _motion.stop();
-      _recipient = null;
+      _motion.start(before.pileCount);
+    } else if (publicView.isOpeningPlay && !before.isOpeningPlay) {
+      _deal();
+    } else if (publicView.pileCount > before.pileCount &&
+        publicView.lastPlayedByPlayerId != null) {
+      _start(
+        _Action.play,
+        publicView.lastPlayCount,
+        560,
+        seat: publicView.lastPlayedByPlayerId,
+      );
+    } else if (before.pileCount > 0 && publicView.pileCount == 0) {
+      _start(_Action.discard, before.pileCount, 650);
+    } else if (publicView.pileCount > 0 &&
+        before.currentTurnPlayerId != publicView.currentTurnPlayerId) {
+      _start(_Action.pass, 1, 650, seat: before.currentTurnPlayerId);
     }
   }
 
@@ -68,26 +116,149 @@ class _MasterTableState extends State<MasterTableView>
     if (!_motion.isAnimating) return const SizedBox.shrink();
     final root = this.context.findRenderObject() as RenderBox?;
     final pile = _pile.currentContext?.findRenderObject() as RenderBox?;
-    final seat =
-        _seats[_recipient]?.currentContext?.findRenderObject() as RenderBox?;
-    if (root == null ||
-        pile == null ||
-        seat == null ||
-        !pile.hasSize ||
-        !seat.hasSize) {
+    if (root == null || pile == null || !root.hasSize || !pile.hasSize) {
       return const SizedBox.shrink();
     }
     final from = pile.localToGlobal(
       pile.size.center(Offset.zero),
       ancestor: root,
     );
-    final to = seat.localToGlobal(
-      seat.size.center(Offset.zero),
-      ancestor: root,
-    );
-    return Stack(
-      children: [for (final i in _motion.airborne) _back(i, from, to)],
-    );
+    Offset centerOf(String? id) {
+      final seat = _seats[id]?.currentContext?.findRenderObject() as RenderBox?;
+      if (seat == null || !seat.hasSize) return from;
+      return seat.localToGlobal(seat.size.center(Offset.zero), ancestor: root);
+    }
+
+    final to = centerOf(_recipient);
+    final action = _action;
+    if (action == null) return const SizedBox.shrink();
+    if (action == _Action.challenge) {
+      final result = publicView.lastChallengeSummary;
+      if (result == null) return const SizedBox.shrink();
+      final elapsed = _motion.value * _motion.duration!.inMilliseconds;
+      if (elapsed < CollectionMotion.revealMs) {
+        final announce = elapsed < 700;
+        final title = announce
+            ? '${_nameOf(result.challengerId)} challenges ${_nameOf(result.challengedPlayerId)}'
+            : result.wasBluff
+            ? 'Bluff caught'
+            : 'Truthful play';
+        return ColoredBox(
+          color: Colors.black54,
+          child: Center(
+            child: Transform.scale(
+              scale:
+                  .9 +
+                  .1 *
+                      Curves.easeOutBack.transform(
+                        ((elapsed - (announce ? 0 : 700)) / 290).clamp(
+                          0.0,
+                          1.0,
+                        ),
+                      ),
+              child: Container(
+                margin: const EdgeInsets.all(8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xff06261f),
+                  border: Border.all(color: tableGold),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: tableGold,
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (!announce)
+                        Text(
+                          '${_nameOf(_recipient!)} collects ${result.pileSizeCollected} ${result.pileSizeCollected == 1 ? "card" : "cards"}',
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      return Stack(
+        children: [for (final i in _motion.airborne) _back(i, from, to)],
+      );
+    }
+    if (action == _Action.pass) {
+      return Stack(
+        children: [
+          Positioned(
+            left: (to.dx - 32).clamp(0.0, math.max(0.0, root.size.width - 64)),
+            top: math.max(0.0, to.dy - 12 - 18 * _motion.value),
+            child: Opacity(
+              opacity: 1 - math.pow(_motion.value, 4).toDouble(),
+              child: Container(
+                width: 64,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(5),
+                color: tableGold,
+                child: const Text(
+                  'PASS',
+                  style: TextStyle(
+                    color: Colors.black,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    final dealing = action == _Action.deal;
+    final span = dealing ? 0.76 : .32;
+    final cards = <Widget>[];
+    for (var i = 0; i < _quantity; i++) {
+      final delay = _quantity == 1 ? 0.0 : span * i / (_quantity - 1);
+      final t = (_motion.value - delay) / (1 - span);
+      if (t < 0) break;
+      if (t >= 1) continue;
+      final target = switch (action) {
+        _Action.deal => centerOf(
+          publicView.players[i % publicView.players.length].playerId,
+        ),
+        _Action.discard => Offset(root.size.width + 45, from.dy + 35),
+        _ => from,
+      };
+      final p = CollectionMotion.point(
+        action == _Action.play ? to : from,
+        target,
+        t,
+      );
+      cards.add(
+        Positioned(
+          key: ValueKey('${action.name}_$i'),
+          left: p.dx - 38,
+          top: p.dy - 41,
+          child: Transform.rotate(
+            angle: (1 - t) * .25,
+            child: Transform.scale(
+              scale: dealing ? 0.65 - .4 * t : .5 + .42 * t,
+              child: const TableFan(count: 1, pile: true),
+            ),
+          ),
+        ),
+      );
+    }
+    return Stack(children: cards);
   }
 
   Widget _back(int i, Offset from, Offset to) {

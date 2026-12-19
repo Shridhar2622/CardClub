@@ -96,6 +96,12 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.10 — Challenge and gameplay animations
+
+The table animates the opening deal, plays, passes and discards from public state. Challenge announcements and outcomes precede collection by 1.8 seconds. Only the challenger's private hand flips the latest play face up. Normal bots wait for collection. Fast mode and live play can interrupt table effects.
+
+Both analyzers passed with fatal infos. All 31 Flutter and 52 Dart tests passed. Check timing, turn interruptions, reduced motion and private reveals on the emulator and phone.
+
 ## 3C.9 — Master Table
 
 Added textured felt, oval rails, initial avatars, gold turn highlights and face-down fans derived from public counts. The full table switches to rows if seats would overlap. Compact mode uses smaller seats and the latest action. Collection flights retain pile and seat targets.

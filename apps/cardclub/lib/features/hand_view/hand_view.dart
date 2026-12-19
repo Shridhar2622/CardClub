@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/hand_view/curved_hand_surface.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
@@ -89,7 +91,9 @@ class _HandViewState extends State<HandView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             _buildTurnPill(pv, pub, isMyTurn),
-            if (pv.lastChallengeReveal != null) ...<Widget>[
+            if (pv.lastChallengeReveal != null &&
+                pub.lastChallengeSummary != null &&
+                !isActivePile) ...<Widget>[
               const SizedBox(height: 8),
               _buildPrivateChallengeReveal(pv.lastChallengeReveal!),
             ],
@@ -194,9 +198,31 @@ class _HandViewState extends State<HandView> {
           Wrap(
             spacing: 6,
             runSpacing: 6,
-            children: reveal.revealedCards
-                .map((c) => PlayingCardWidget(card: c, compact: true))
-                .toList(growable: false),
+            children: [
+              for (final card in reveal.revealedCards)
+                TweenAnimationBuilder<double>(
+                  key: ValueKey('reveal_${card.cardId}'),
+                  tween: Tween(begin: 0, end: 1),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 440),
+                  builder: (_, t, _) => Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, .002)
+                      ..rotateY(math.pi * (t < .5 ? t : t - 1)),
+                    child: t < .5
+                        ? const SizedBox(
+                            width: 48,
+                            height: 68,
+                            child: FittedBox(
+                              child: CardBackStackWidget(count: 1),
+                            ),
+                          )
+                        : PlayingCardWidget(card: card, compact: true),
+                  ),
+                ),
+            ],
           ),
         ],
       ),

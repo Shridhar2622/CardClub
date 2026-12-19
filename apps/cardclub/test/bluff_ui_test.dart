@@ -41,6 +41,48 @@ BluffState _sampleState() {
 }
 
 void main() {
+  testWidgets('table deals, plays, passes and discards backs without replay', (
+    tester,
+  ) async {
+    var state = _sampleState();
+    Widget table() => MaterialApp(
+      home: Scaffold(
+        body: MasterTableView(
+          publicView: state.publicView(),
+          gameLog: const [],
+        ),
+      ),
+    );
+    Future<void> advance(BluffAction action) async {
+      state = BluffEngine.apply(state, action).state;
+      await tester.pumpWidget(table());
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.byType(PlayingCardWidget), findsNothing);
+    }
+
+    await tester.pumpWidget(table());
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.byKey(const ValueKey('deal_0')), findsOneWidget);
+    await advance(
+      const PlayCardsAction(
+        playerId: 'A',
+        cardIds: ['a1', 'a2'],
+        declaredRank: Rank.ace,
+      ),
+    );
+    expect(find.byKey(const ValueKey('play_0')), findsOneWidget);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(table());
+    expect(find.byKey(const ValueKey('play_0')), findsNothing);
+    await advance(const PassAction(playerId: 'B'));
+    expect(find.text('PASS'), findsOneWidget);
+    await advance(const PassAction(playerId: 'C'));
+    await advance(const PassAction(playerId: 'A'));
+    expect(find.byKey(const ValueKey('discard_0')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('discard_0')), findsNothing);
+  });
+
   testWidgets(
     'public seats stay separate across screen sizes and large groups',
     (tester) async {
@@ -203,6 +245,10 @@ void main() {
       await tester.pumpWidget(screen());
       await tester.pump(const Duration(milliseconds: 150));
       final badge = find.byKey(const ValueKey('badge_ace'));
+      expect(find.byKey(const ValueKey('incoming_ace1')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.textContaining('Private Reveal'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1350));
       expect(find.byKey(const ValueKey('incoming_ace1')), findsOneWidget);
       expect(badge, findsNothing);
       expect(find.text('+1'), findsNothing);
@@ -328,6 +374,11 @@ void main() {
       await tester.pumpWidget(screen('A'));
       await tester.pump(const Duration(milliseconds: 150));
       final incoming = find.byKey(const ValueKey('incoming_a1'));
+      expect(find.text('B challenges A'), findsOneWidget);
+      expect(incoming, findsNothing);
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(find.text('Bluff caught'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 900));
       expect(incoming, findsOneWidget);
       expect(find.byKey(const ValueKey('incoming_a2')), findsNothing);
       expect(find.byKey(const ValueKey('collectionBack_0')), findsOneWidget);

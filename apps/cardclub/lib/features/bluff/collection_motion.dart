@@ -26,6 +26,10 @@ class CollectionMotion extends AnimationController {
   CollectionMotion({required super.vsync});
 
   int _count = 0;
+  static const revealMs = 1800;
+  static Duration totalTime(int count) => Duration(
+    milliseconds: revealMs + math.min<int>(2500, _delay(count - 1)) + _flight,
+  );
   static const _flight = 460;
   static int _delay(int i) => switch (i) {
     0 => 0,
@@ -36,16 +40,15 @@ class CollectionMotion extends AnimationController {
 
   void start(int count) {
     _count = count;
-    duration = Duration(
-      milliseconds: math.min(2500, _delay(count - 1)) + _flight,
-    );
+    duration = totalTime(count);
     forward(from: 0);
   }
 
   /// Negative before launch, then zero to one during flight.
   double progress(int i) {
     final spacing = math.min(1.0, 2500 / math.max(1, _delay(_count - 1)));
-    return (value * duration!.inMilliseconds - spacing * _delay(i)) / _flight;
+    return (value * duration!.inMilliseconds - revealMs - spacing * _delay(i)) /
+        _flight;
   }
 
   Iterable<int> get airborne sync* {
