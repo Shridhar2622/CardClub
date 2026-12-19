@@ -4,7 +4,7 @@ import 'package:cardclub/features/bluff/collection_motion.dart';
 
 import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
-import 'package:flutter/services.dart';
+import 'package:cardclub/features/bluff/game_feedback.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
@@ -472,7 +472,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       if (!all && group.selected.isNotEmpty) return;
     }
     if (group.unselectedCards.isEmpty) return;
-    HapticFeedback.selectionClick();
+    GameFeedback.select(context);
     final adding = all ? group.unselectedCards : group.unselectedCards.take(1);
     final nextSelected = <String>{
       ...widget.selectedCardIds,
@@ -524,7 +524,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required double lowerZoneTop,
     required double upperZoneTop,
   }) {
-    HapticFeedback.selectionClick();
+    GameFeedback.select(context);
 
     final nextSelected = <String>{...widget.selectedCardIds}
       ..remove(card.cardId);
@@ -570,7 +570,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required double upperZoneTop,
   }) {
     if (currentUpperCards.isEmpty) return;
-    HapticFeedback.selectionClick();
+    GameFeedback.select(context);
 
     final emptySelection = <String>{};
     final nextGroups = groupHandByRank(widget.hand, emptySelection);

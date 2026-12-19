@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
+import 'package:cardclub/features/bluff/game_feedback.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Covers the entire private projection while keeping the hand mounted.
@@ -52,7 +52,7 @@ class _HandPrivacyState extends State<HandPrivacy> with WidgetsBindingObserver {
         widget.foreground &&
         widget.myTurn &&
         !oldWidget.myTurn) {
-      HapticFeedback.mediumImpact();
+      GameFeedback.turn(context);
     }
   }
 

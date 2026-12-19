@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bot_match_runner.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
+import 'package:cardclub/features/bluff/game_feedback.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
 import 'package:cardclub/features/hand_view/hand_privacy.dart';
@@ -340,127 +341,148 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
     Widget? devSeatHeader,
     Widget? devSeatToggleAction,
   }) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
+    return GameFeedback(
+      view: publicView,
+      foreground: _foreground,
+      bots: widget.isBotMode,
+      fast:
+          widget.isBotMode &&
+          ref.watch(botMatchProvider).speed == BotSpeed.fast,
+      child: Scaffold(
         backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: Text(
-          mode == HostingMode.mode2DedicatedTable
-              ? 'Bluff • Master Table'
-              : 'Bluff',
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          title: Text(
+            mode == HostingMode.mode2DedicatedTable
+                ? 'Bluff • Master Table'
+                : 'Bluff',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          actions: <Widget>[
+            Builder(
+              builder: (context) => IconButton(
+                tooltip: 'Game feedback',
+                icon: const Icon(Icons.tune),
+                onPressed: () => GameFeedback.settings(context),
+              ),
+            ),
+            if (mode != HostingMode.mode2DedicatedTable && playerView != null)
+              IconButton(
+                tooltip: _hidden ? 'Show hand' : 'Hide hand',
+                icon: Icon(
+                  _hidden ? Icons.visibility_off : Icons.visibility,
+                  color: _hidden ? kCardClubGreen : Colors.white,
+                ),
+                onPressed: _foreground
+                    ? () => setState(() => _hidden = !_hidden)
+                    : null,
+              ),
+            if (mode == HostingMode.mode1HostPlays)
+              IconButton(
+                tooltip: _mode1Switchable
+                    ? 'Switch to Half Table / Half Hand'
+                    : 'Switch to Table / Card Tabs',
+                onPressed: () {
+                  setState(() => _mode1Switchable = !_mode1Switchable);
+                },
+                icon: Icon(
+                  _mode1Switchable
+                      ? Icons.splitscreen_outlined
+                      : Icons.tab_outlined,
+                  color: kCardClubGreen,
+                ),
+              ),
+            ?devSeatToggleAction,
+            IconButton(
+              tooltip: widget.isMultiplayer ? 'Exit Game' : 'New Game',
+              onPressed: onLeaveOrNewGame,
+              icon: Icon(
+                widget.isMultiplayer ? Icons.exit_to_app : Icons.refresh,
+              ),
+            ),
+          ],
         ),
-        actions: <Widget>[
-          if (mode != HostingMode.mode2DedicatedTable && playerView != null)
-            IconButton(
-              tooltip: _hidden ? 'Show hand' : 'Hide hand',
-              icon: Icon(
-                _hidden ? Icons.visibility_off : Icons.visibility,
-                color: _hidden ? kCardClubGreen : Colors.white,
-              ),
-              onPressed: _foreground
-                  ? () => setState(() => _hidden = !_hidden)
-                  : null,
-            ),
-          if (mode == HostingMode.mode1HostPlays)
-            IconButton(
-              tooltip: _mode1Switchable
-                  ? 'Switch to Half Table / Half Hand'
-                  : 'Switch to Table / Card Tabs',
-              onPressed: () {
-                setState(() => _mode1Switchable = !_mode1Switchable);
-              },
-              icon: Icon(
-                _mode1Switchable
-                    ? Icons.splitscreen_outlined
-                    : Icons.tab_outlined,
-                color: kCardClubGreen,
-              ),
-            ),
-          ?devSeatToggleAction,
-          IconButton(
-            tooltip: widget.isMultiplayer ? 'Exit Game' : 'New Game',
-            onPressed: onLeaveOrNewGame,
-            icon: Icon(
-              widget.isMultiplayer ? Icons.exit_to_app : Icons.refresh,
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: <Widget>[
-          ?devSeatHeader,
-          if (!connected)
-            Container(
-              width: double.infinity,
-              color: const Color(0xFF3A2408),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Row(
-                children: <Widget>[
-                  const Expanded(
-                    child: Text(
-                      'Disconnected from host.',
-                      style: TextStyle(color: Colors.amberAccent, fontSize: 12),
+        body: Column(
+          children: <Widget>[
+            ?devSeatHeader,
+            if (!connected)
+              Container(
+                width: double.infinity,
+                color: const Color(0xFF3A2408),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: <Widget>[
+                    const Expanded(
+                      child: Text(
+                        'Disconnected from host.',
+                        style: TextStyle(
+                          color: Colors.amberAccent,
+                          fontSize: 12,
+                        ),
+                      ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: onReconnect,
-                    child: const Text(
-                      'Reconnect',
-                      style: TextStyle(color: kCardClubGreen, fontSize: 12),
+                    TextButton(
+                      onPressed: onReconnect,
+                      child: const Text(
+                        'Reconnect',
+                        style: TextStyle(color: kCardClubGreen, fontSize: 12),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+              ),
+            if (errorMessage != null)
+              _buildErrorBanner(errorMessage, onClearError),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return switch (mode) {
+                    HostingMode.mode2DedicatedTable => MasterTableView(
+                      publicView: publicView,
+                      gameLog: gameLog,
+                      playerNames: playerNames,
+                      compact: false,
+                    ),
+                    HostingMode.mode3PlayerDevice =>
+                      playerView == null
+                          ? const SizedBox.shrink()
+                          : _buildMode3PlayerLayout(
+                              publicView: publicView,
+                              playerView: playerView,
+                              gameLog: gameLog,
+                              playerNames: playerNames,
+                              constraints: constraints,
+                              onPlay: onPlay,
+                              onPass: onPass,
+                              onChallenge: onChallenge,
+                            ),
+                    HostingMode.mode1HostPlays =>
+                      playerView == null
+                          ? MasterTableView(
+                              publicView: publicView,
+                              gameLog: gameLog,
+                              playerNames: playerNames,
+                            )
+                          : _buildMode1HostPlaysLayout(
+                              publicView: publicView,
+                              playerView: playerView,
+                              gameLog: gameLog,
+                              playerNames: playerNames,
+                              constraints: constraints,
+                              onPlay: onPlay,
+                              onPass: onPass,
+                              onChallenge: onChallenge,
+                            ),
+                  };
+                },
               ),
             ),
-          if (errorMessage != null)
-            _buildErrorBanner(errorMessage, onClearError),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return switch (mode) {
-                  HostingMode.mode2DedicatedTable => MasterTableView(
-                    publicView: publicView,
-                    gameLog: gameLog,
-                    playerNames: playerNames,
-                    compact: false,
-                  ),
-                  HostingMode.mode3PlayerDevice =>
-                    playerView == null
-                        ? const SizedBox.shrink()
-                        : _buildMode3PlayerLayout(
-                            publicView: publicView,
-                            playerView: playerView,
-                            gameLog: gameLog,
-                            playerNames: playerNames,
-                            constraints: constraints,
-                            onPlay: onPlay,
-                            onPass: onPass,
-                            onChallenge: onChallenge,
-                          ),
-                  HostingMode.mode1HostPlays =>
-                    playerView == null
-                        ? MasterTableView(
-                            publicView: publicView,
-                            gameLog: gameLog,
-                            playerNames: playerNames,
-                          )
-                        : _buildMode1HostPlaysLayout(
-                            publicView: publicView,
-                            playerView: playerView,
-                            gameLog: gameLog,
-                            playerNames: playerNames,
-                            constraints: constraints,
-                            onPlay: onPlay,
-                            onPass: onPass,
-                            onChallenge: onChallenge,
-                          ),
-                };
-              },
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

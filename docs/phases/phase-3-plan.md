@@ -93,7 +93,7 @@ Build the minimal, pure-black (`#000000`) **Bluff** game UI in `apps/cardclub` i
 - [x] 3C.8 Bot strategy and personalities
 - [x] 3C.9 Master Table redesign
 - [x] 3C.10 Challenge and gameplay animations
-- [ ] 3C.11 Sound, haptics and reactions
+- [x] 3C.11 Sound, haptics and reactions
 - [ ] 3C.12 Spectator mode and testing tools
 - [ ] 3C.13 Post-game statistics
 

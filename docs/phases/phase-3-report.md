@@ -96,6 +96,12 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.11 — Game feedback
+
+Added five original offline WAV effects, Android SoundPool playback, haptic cues and animated bot remarks based on public events. Game feedback settings persist independently on Android. Fast mode suppresses game sounds and dialogue.
+
+Both analyzers passed with fatal infos. All 32 Flutter and 52 Dart tests passed. The Android debug build passed and all five WAV files were verified in the APK. On hardware check volume balance, haptics and preference retention after restart.
+
 ## 3C.10 — Challenge and gameplay animations
 
 The table animates the opening deal, plays, passes and discards from public state. Challenge announcements and outcomes precede collection by 1.8 seconds. Only the challenger's private hand flips the latest play face up. Normal bots wait for collection. Fast mode and live play can interrupt table effects.

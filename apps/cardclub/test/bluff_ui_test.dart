@@ -1,5 +1,7 @@
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
+import 'package:cardclub/features/bluff/game_feedback.dart';
+import 'package:flutter/services.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
@@ -41,6 +43,78 @@ BluffState _sampleState() {
 }
 
 void main() {
+  testWidgets(
+    'sound preference is independent of public reactions and fast mode',
+    (tester) async {
+      const channel = MethodChannel('cardclub/feedback');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final clips = <Object?>[];
+      final saved = <String, bool>{};
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'read') return saved;
+        if (call.method == 'save') {
+          saved.addAll(Map<String, bool>.from(call.arguments as Map));
+        }
+        if (call.method == 'play') clips.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      var state = _sampleState();
+      Widget screen({bool fast = false}) => MaterialApp(
+        home: GameFeedback(
+          view: state.publicView(),
+          foreground: true,
+          bots: true,
+          fast: fast,
+          child: Scaffold(
+            body: Builder(
+              builder: (ctx) => TextButton(
+                onPressed: () => GameFeedback.settings(ctx),
+                child: const Text('Settings'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      expect(clips, ['deal']);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sounds'));
+      await tester.pumpAndSettle();
+      expect(saved, {'Sounds': false, 'Haptics': true, 'Bot reactions': true});
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'B',
+          cardIds: ['b1'],
+          declaredRank: Rank.seven,
+        ),
+      ).state;
+      await tester.pumpWidget(screen());
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.textContaining('Care to call it?'), findsOneWidget);
+      expect(clips, ['deal']);
+      state = BluffEngine.apply(state, const PassAction(playerId: 'C')).state;
+      await tester.pumpWidget(screen(fast: true));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('keeping count'), findsNothing);
+      expect(find.textContaining('Care to call it?'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile).first).value,
+        isFalse,
+      );
+    },
+  );
+
   testWidgets('table deals, plays, passes and discards backs without replay', (
     tester,
   ) async {
