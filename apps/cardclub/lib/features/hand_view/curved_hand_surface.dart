@@ -9,7 +9,14 @@ import 'package:shared_models/shared_models.dart';
 /// Presentation-only rank group for the collapsed lower curved fan.
 class RankStackGroup {
   /// Creates a rank stack group.
-  const RankStackGroup({required this.rank, required this.unselectedCards});
+  const RankStackGroup({
+    required this.rank,
+    required this.unselectedCards,
+    required this.selected,
+  });
+
+  /// Cards already raised into the upper fan.
+  final List<PlayingCard> selected;
 
   /// Rank shared by all cards in this stack.
   final Rank rank;
@@ -18,10 +25,11 @@ class RankStackGroup {
   final List<PlayingCard> unselectedCards;
 
   /// Representative card sprite shown for this rank stack.
-  PlayingCard get representative => unselectedCards.first;
+  PlayingCard get representative =>
+      unselectedCards.firstOrNull ?? selected.first;
 
-  /// Number of unselected cards in this stack.
-  int get count => unselectedCards.length;
+  /// Total physical cards of this rank.
+  int get count => unselectedCards.length + selected.length;
 }
 
 /// Computed slot geometry for a single item in a curved fan.
@@ -70,15 +78,13 @@ class FanLayout {
   final List<FanSlot> slots;
 }
 
-/// Groups [hand] by [Rank] in standard rank order, keeping only unselected
-/// cards for the lower fan. Every physical card keeps its unique `cardId`.
+/// Keep a dimmed control for fully selected groups so minus stays available.
 List<RankStackGroup> groupHandByRank(
   List<PlayingCard> hand,
   Set<String> selectedCardIds,
 ) {
   final byRank = <Rank, List<PlayingCard>>{};
   for (final card in hand) {
-    if (selectedCardIds.contains(card.cardId)) continue;
     (byRank[card.rank] ??= <PlayingCard>[]).add(card);
   }
 
@@ -90,7 +96,19 @@ List<RankStackGroup> groupHandByRank(
       final suitCmp = a.suit.index.compareTo(b.suit.index);
       return suitCmp != 0 ? suitCmp : a.cardId.compareTo(b.cardId);
     });
-    groups.add(RankStackGroup(rank: rank, unselectedCards: cards));
+    final selected = cards
+        .where((c) => selectedCardIds.contains(c.cardId))
+        .toList();
+    if (cards.length == 1 && selected.isNotEmpty) continue;
+    groups.add(
+      RankStackGroup(
+        rank: rank,
+        selected: selected,
+        unselectedCards: cards
+            .where((c) => !selectedCardIds.contains(c.cardId))
+            .toList(),
+      ),
+    );
   }
   return groups;
 }
@@ -203,7 +221,10 @@ class _FanPhysics extends ClampingScrollPhysics {
 /// Unclipped quantity pill rendered above overlapping rank stacks.
 class CardQuantityBadge extends StatelessWidget {
   /// Creates a quantity badge for a rank stack (`count > 1`).
-  const CardQuantityBadge({super.key, required this.count});
+  const CardQuantityBadge({super.key, required this.count, this.selected = 0});
+
+  /// Selected quantity when a different group has focus.
+  final int selected;
 
   /// Number of cards in the stack.
   final int count;
@@ -221,7 +242,7 @@ class CardQuantityBadge extends StatelessWidget {
         ),
         alignment: Alignment.center,
         child: Text(
-          '$count',
+          selected == 0 ? '$count' : '$selected/$count',
           style: const TextStyle(
             color: Colors.white,
             fontSize: 11,
@@ -289,6 +310,7 @@ class CurvedHandSurface extends StatefulWidget {
 class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     with TickerProviderStateMixin {
   static const int _maxSimultaneousFlights = 12;
+  Rank? _activeRank;
 
   final ScrollController _upperScrollController = ScrollController();
   final ScrollController _lowerScrollController = ScrollController();
@@ -311,6 +333,11 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   @override
   void didUpdateWidget(covariant CurvedHandSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.hand.any(
+      (c) => c.rank == _activeRank && widget.selectedCardIds.contains(c.cardId),
+    )) {
+      _activeRank = null;
+    }
     final validIds = widget.hand.map((c) => c.cardId).toSet();
     final staleFlightIds = _flights.keys
         .where((id) => !validIds.contains(id))
@@ -386,6 +413,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       _lowerScrollController.hasClients ? _lowerScrollController.offset : 0.0;
 
   void _handleTapRankStack({
+    bool all = false,
     required RankStackGroup group,
     required FanSlot sourceSlot,
     required double viewportWidth,
@@ -393,11 +421,16 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required double lowerZoneTop,
     required double upperZoneTop,
   }) {
+    if (group.count > 1 && _activeRank != group.rank) {
+      setState(() => _activeRank = group.rank);
+      if (!all && group.selected.isNotEmpty) return;
+    }
+    if (group.unselectedCards.isEmpty) return;
     HapticFeedback.selectionClick();
-
+    final adding = all ? group.unselectedCards : group.unselectedCards.take(1);
     final nextSelected = <String>{
       ...widget.selectedCardIds,
-      ...group.unselectedCards.map((c) => c.cardId),
+      ...adding.map((c) => c.cardId),
     };
     final nextUpperCards = orderedSelectedCards(widget.hand, nextSelected);
     final nextUpperLayout = computeFanLayout(
@@ -412,7 +445,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       maxTotalAngle: 0.18,
     );
 
-    final cardsToAnimate = group.unselectedCards.take(_maxSimultaneousFlights);
+    final cardsToAnimate = adding.take(_maxSimultaneousFlights);
     for (final card in cardsToAnimate) {
       final targetIndex = nextUpperCards.indexWhere(
         (c) => c.cardId == card.cardId,
@@ -430,9 +463,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         toAngle: targetSlot.angle,
         toScale: 1.0,
         toSelected: true,
-        duration: Duration(
-          milliseconds: group.unselectedCards.length > 1 ? 320 : 210,
-        ),
+        duration: Duration(milliseconds: all ? 320 : 210),
       );
     }
 
@@ -456,7 +487,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       count: nextGroups.length,
       viewportWidth: viewportWidth,
       cardWidth: lowerCardWidth,
-      baseTop: 12.0,
+      baseTop: 30.0,
       arcDrop: 18.0,
       minStep: lowerCardWidth * 0.72,
       scrollOffset: _lowerScrollOffset,
@@ -501,7 +532,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       count: nextGroups.length,
       viewportWidth: viewportWidth,
       cardWidth: lowerCardWidth,
-      baseTop: 12.0,
+      baseTop: 30.0,
       arcDrop: 18.0,
       minStep: lowerCardWidth * 0.72,
       scrollOffset: _lowerScrollOffset,
@@ -571,7 +602,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         final upperZoneTop = 4.0;
         final upperZoneHeight = upperCardHeight + 18.0;
         final lowerZoneTop = upperZoneTop + upperZoneHeight + 2.0;
-        final lowerZoneHeight = lowerCardHeight + 32.0;
+        final lowerZoneHeight = lowerCardHeight + 56.0;
         final totalSurfaceHeight = lowerZoneTop + lowerZoneHeight;
 
         final upperLayout = computeFanLayout(
@@ -590,12 +621,93 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           count: rankGroups.length,
           viewportWidth: viewportWidth,
           cardWidth: lowerCardWidth,
-          baseTop: 12.0,
+          baseTop: 30.0,
           arcDrop: 18.0,
           minStep: lowerCardWidth * 0.72,
           scrollOffset: _lowerScrollOffset,
           maxStep: lowerCardWidth * 0.82,
         );
+
+        final active = rankGroups.indexWhere(
+          (g) => g.rank == _activeRank && g.count > 1 && g.selected.isNotEmpty,
+        );
+        void add(int i, {bool all = false}) => _handleTapRankStack(
+          group: rankGroups[i],
+          sourceSlot: lowerLayout.slots[i],
+          viewportWidth: viewportWidth,
+          upperCardWidth: upperCardWidth,
+          lowerZoneTop: lowerZoneTop,
+          upperZoneTop: upperZoneTop,
+          all: all,
+        );
+
+        Widget controls(int i) {
+          final group = rankGroups[i];
+          final slot = lowerLayout.slots[i];
+          final remaining = group.unselectedCards.isNotEmpty;
+          final center = slot.left + lowerCardWidth / 2 - lowerLayout.offset;
+          final width = math.min(144.0, viewportWidth);
+          if (center < -lowerCardWidth / 2 ||
+              center > viewportWidth + lowerCardWidth / 2) {
+            return const SizedBox.shrink();
+          }
+          final left = (center - width / 2).clamp(0.0, viewportWidth - width);
+          return Positioned(
+            key: ValueKey('controls_${group.rank.name}'),
+            left: lowerLayout.offset + left,
+            top: slot.top - 28,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 170),
+              curve: Curves.easeOutCubic,
+              builder: (context, t, child) => Transform.translate(
+                transformHitTests: false,
+                offset: Offset(
+                  (1 - t) * (center + lowerCardWidth / 2 - left - width / 2),
+                  0,
+                ),
+                child: Transform.scale(
+                  scale: 0.6 + 0.4 * t,
+                  transformHitTests: false,
+                  child: child,
+                ),
+              ),
+              child: SizedBox(
+                width: width,
+                child: Row(
+                  children: [
+                    _QuantityButton(
+                      label: 'Remove one',
+                      icon: Icons.remove,
+                      onTap: () {
+                        final card = group.selected.last;
+                        _handleTapSelectedCard(
+                          card: card,
+                          sourceSlot:
+                              upperLayout.slots[selectedCards.indexOf(card)],
+                          viewportWidth: viewportWidth,
+                          lowerCardWidth: lowerCardWidth,
+                          lowerZoneTop: lowerZoneTop,
+                          upperZoneTop: upperZoneTop,
+                        );
+                      },
+                    ),
+                    _QuantityButton(
+                      label: 'Select all',
+                      count: '${group.selected.length}/${group.count}',
+                      onTap: remaining ? () => add(i, all: true) : null,
+                    ),
+                    _QuantityButton(
+                      label: 'Add one',
+                      icon: Icons.add,
+                      onTap: remaining ? () => add(i) : null,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
 
         return SizedBox(
           height: totalSurfaceHeight,
@@ -701,14 +813,14 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                   group: rankGroups[i],
                                   slot: lowerLayout.slots[i],
                                   lowerCardWidth: lowerCardWidth,
-                                  viewportWidth: viewportWidth,
-                                  upperCardWidth: upperCardWidth,
-                                  lowerZoneTop: lowerZoneTop,
-                                  upperZoneTop: upperZoneTop,
+                                  onTap: () => add(i),
+                                  onLongPress: rankGroups[i].count > 1
+                                      ? () => add(i, all: true)
+                                      : null,
                                 ),
                               // Pass 2: Quantity badges always above cards
                               for (var i = 0; i < rankGroups.length; i++)
-                                if (rankGroups[i].count > 1)
+                                if (rankGroups[i].count > 1 && i != active)
                                   AnimatedPositioned(
                                     key: ValueKey<String>(
                                       'badge_${rankGroups[i].rank.name}',
@@ -722,8 +834,10 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                     top: lowerLayout.slots[i].top - 6,
                                     child: CardQuantityBadge(
                                       count: rankGroups[i].count,
+                                      selected: rankGroups[i].selected.length,
                                     ),
                                   ),
+                              if (active >= 0) controls(active),
                             ],
                           ),
                         ),
@@ -750,14 +864,16 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                     return Positioned(
                       left: left,
                       top: top,
-                      child: Transform.rotate(
-                        angle: angle,
-                        child: PlayingCardWidget(
-                          card: flight.card,
-                          width: cardW,
-                          isSelected: flight.toSelected,
-                          liftOnSelect: false,
-                          minimalHighlight: true,
+                      child: IgnorePointer(
+                        child: Transform.rotate(
+                          angle: angle,
+                          child: PlayingCardWidget(
+                            card: flight.card,
+                            width: cardW,
+                            isSelected: flight.toSelected,
+                            liftOnSelect: false,
+                            minimalHighlight: true,
+                          ),
                         ),
                       ),
                     );
@@ -810,10 +926,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required RankStackGroup group,
     required FanSlot slot,
     required double lowerCardWidth,
-    required double viewportWidth,
-    required double upperCardWidth,
-    required double lowerZoneTop,
-    required double upperZoneTop,
+    required VoidCallback onTap,
+    required VoidCallback? onLongPress,
   }) {
     return AnimatedPositioned(
       key: ValueKey<String>('lower_${group.rank.name}'),
@@ -827,19 +941,16 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         turns: slot.angle / (2 * math.pi),
         child: Transform.scale(
           scale: slot.scale,
-          child: PlayingCardWidget(
-            card: group.representative,
-            width: lowerCardWidth,
-            isSelected: false,
-            liftOnSelect: false,
-            minimalHighlight: true,
-            onTap: () => _handleTapRankStack(
-              group: group,
-              sourceSlot: slot,
-              viewportWidth: viewportWidth,
-              upperCardWidth: upperCardWidth,
-              lowerZoneTop: lowerZoneTop,
-              upperZoneTop: upperZoneTop,
+          child: Opacity(
+            opacity: group.unselectedCards.isEmpty ? 0.35 : 1,
+            child: PlayingCardWidget(
+              card: group.representative,
+              width: lowerCardWidth,
+              isSelected: false,
+              liftOnSelect: false,
+              minimalHighlight: true,
+              onTap: onTap,
+              onLongPress: onLongPress,
             ),
           ),
         ),
@@ -849,3 +960,70 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
 }
 
 double uiLerp(double a, double b, double t) => a + (b - a) * t;
+
+class _QuantityButton extends StatelessWidget {
+  const _QuantityButton({
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.count,
+  });
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? icon;
+  final String? count;
+
+  @override
+  Widget build(BuildContext context) {
+    final badge = count != null;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        label: label,
+        enabled: onTap != null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            height: 48,
+            child: Center(
+              child: Container(
+                width: badge ? 42 : 36,
+                height: badge ? 42 : 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: badge
+                      ? const Color(0xFF62F6AB)
+                      : const Color(0xFF073622),
+                  border: Border.all(color: const Color(0xFF62F6AB)),
+                  boxShadow: const [
+                    BoxShadow(blurRadius: 4, color: Colors.black54),
+                  ],
+                ),
+                child: badge
+                    ? Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: FittedBox(
+                          child: Text(
+                            count!,
+                            style: const TextStyle(
+                              color: Colors.black,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      )
+                    : Icon(
+                        icon,
+                        color: onTap == null ? Colors.white38 : Colors.white,
+                        size: 22,
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

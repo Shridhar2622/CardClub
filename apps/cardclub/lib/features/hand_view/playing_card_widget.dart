@@ -50,6 +50,7 @@ class PlayingCardWidget extends StatefulWidget {
     required this.card,
     this.isSelected = false,
     this.onTap,
+    this.onLongPress,
     this.width = 70.0,
     this.compact = false,
     this.liftOnSelect = true,
@@ -64,6 +65,9 @@ class PlayingCardWidget extends StatefulWidget {
 
   /// Optional tap callback.
   final VoidCallback? onTap;
+
+  /// Optional shortcut for selecting a whole rank.
+  final VoidCallback? onLongPress;
 
   /// Card width; height is computed from [CardSpriteAtlas.cardAspectRatio].
   final double width;
@@ -127,6 +131,7 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
 
     return GestureDetector(
       onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOut,

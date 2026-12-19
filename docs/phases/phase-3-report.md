@@ -96,6 +96,14 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.4 — Floating quantity controls
+
+Tap a rank to select one or long-press to select all. The focused stack has circular minus, selected/total and plus controls. Tap the fraction to select the rest. Fully selected groups retain a dimmed lower control until deselected. Switching focus preserves partial selections.
+
+Both analyzers passed with fatal infos. All 25 Flutter and 50 Dart tests passed, including partial selection, switching stacks, maximum and zero counts, long-press, Clear and a 104-card hand.
+
+On a phone, check thumb reach at both edges, adjacent badge visibility, and rapid taps during flights. Device verification remains pending.
+
 ## 3C.3 — Sorted declaration ranks
 
 The fresh-pile picker lists distinct held ranks from Ace to King. An active pile shows the locked rank in the selection summary and hides the picker. Play displays the selected quantity. Declaration eligibility is unchanged.
