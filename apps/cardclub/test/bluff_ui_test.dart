@@ -42,6 +42,73 @@ BluffState _sampleState() {
 
 void main() {
   testWidgets(
+    'public seats stay separate across screen sizes and large groups',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      for (final (size, count, compact) in [
+        (const Size(360, 720), 6, false),
+        (const Size(900, 480), 7, false),
+        (const Size(320, 600), 12, false),
+        (const Size(360, 230), 4, true),
+      ]) {
+        tester.view.physicalSize = size;
+        final ids = List.generate(count, (i) => 'P$i');
+        final start = BluffEngine.fromHands(
+          playerIds: ids,
+          direction: TurnDirection.clockwise,
+          hands: {
+            for (final id in ids)
+              id: [
+                _c(id, Suit.spades, Rank.ace),
+                _c('b$id', Suit.hearts, Rank.king),
+              ],
+          },
+        );
+        final view = BluffEngine.apply(
+          start,
+          const PlayCardsAction(
+            playerId: 'P0',
+            cardIds: ['P0'],
+            declaredRank: Rank.ace,
+          ),
+        ).state.publicView();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MasterTableView(
+                compact: compact,
+                publicView: view,
+                gameLog: const ['P0 played a card'],
+                playerNames: const {'P1': 'A very long player name'},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(PlayingCardWidget), findsNothing);
+        expect(find.text('Declared: A'), findsOneWidget);
+        final rects = <Rect>[
+          tester.getRect(find.byKey(const ValueKey('tablePile'))),
+        ];
+        for (final id in ids) {
+          final seat = tester.getRect(find.byKey(ValueKey('seat_$id')));
+          expect(rects.any(seat.overlaps), isFalse, reason: '$id at $size');
+          expect(seat.left, greaterThanOrEqualTo(0));
+          expect(seat.right, lessThanOrEqualTo(size.width));
+          expect(seat.bottom, lessThanOrEqualTo(size.height));
+          rects.add(seat);
+        }
+        if (count == 6 || count == 7) {
+          expect(rects.skip(1).any((r) => r.top > rects.first.bottom), isTrue);
+          expect(rects.skip(1).any((r) => r.bottom < rects.first.top), isTrue);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+  testWidgets(
     'privacy hides selections, peeks temporarily and stays hidden on resume',
     (tester) async {
       final container = ProviderContainer();
@@ -346,7 +413,7 @@ void main() {
       );
       await tester.tap(find.byType(PlayingCardWidget).first);
       await tester.pump();
-      await tester.tap(find.text('A').last);
+      await tester.tap(find.descendant(of: picker, matching: find.text('A')));
       await tester.pump();
       await tester.ensureVisible(find.text('Play 1'));
       await tester.tap(find.text('Play 1'));
@@ -357,7 +424,10 @@ void main() {
 
       await tester.tap(find.byTooltip('Dev Seat Switcher'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('B'));
+      final seats = find
+          .ancestor(of: find.text('DEV SEAT: '), matching: find.byType(Row))
+          .first;
+      await tester.tap(find.descendant(of: seats, matching: find.text('B')));
       await tester.pumpAndSettle();
 
       expect(find.text('Declaring: A'), findsOneWidget);
@@ -373,7 +443,7 @@ void main() {
       await tester.tap(find.byTooltip('Show hand'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('C'));
+      await tester.tap(find.descendant(of: seats, matching: find.text('C')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Private Reveal'), findsNothing);
     },

@@ -1,10 +1,13 @@
+import 'dart:math' as math;
+
+import 'package:cardclub/features/table_view/table_art.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/bluff/collection_motion.dart';
-import 'package:cardclub/features/hand_view/playing_card_widget.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
-/// Minimal, pure-black Master Table view consuming ONLY [BluffPublicView].
+/// Responsive public table view consuming ONLY [BluffPublicView].
 class MasterTableView extends StatefulWidget {
   /// Creates a Master Table view.
   const MasterTableView({
@@ -92,11 +95,11 @@ class _MasterTableState extends State<MasterTableView>
     final p = CollectionMotion.point(from, to, t);
     return Positioned(
       key: ValueKey('collectionBack_$i'),
-      left: p.dx - 34,
-      top: p.dy - 47,
+      left: p.dx - 38,
+      top: p.dy - 41,
       child: Transform.scale(
         scale: 0.85 - 0.6 * t,
-        child: const CardBackStackWidget(count: 1),
+        child: const TableFan(count: 1, pile: true),
       ),
     );
   }
@@ -107,10 +110,67 @@ class _MasterTableState extends State<MasterTableView>
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        Container(
-          color: Colors.black,
-          padding: EdgeInsets.all(compact ? 10 : 16),
-          child: compact ? _buildCompactLayout() : _buildFullLayout(),
+        ColoredBox(
+          color: const Color(0xff061915),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final height = box.hasBoundedHeight ? box.maxHeight : 0.0;
+              final boardHeight = math.max(320.0, height - 108);
+              final width = box.maxWidth;
+              final positions = compact
+                  ? null
+                  : _seatPositions(Size(width, boardHeight));
+              return SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (positions == null)
+                      _felt(
+                        false,
+                        Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: _rows(width - 20),
+                        ),
+                      )
+                    else
+                      _felt(
+                        true,
+                        SizedBox(
+                          height: boardHeight,
+                          child: Stack(
+                            children: [
+                              Center(
+                                child: SizedBox(
+                                  width: 102,
+                                  height: 138,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: _centerPile(),
+                                  ),
+                                ),
+                              ),
+                              for (var i = 0; i < positions.length; i++)
+                                Positioned.fromRect(
+                                  rect: positions[i],
+                                  child: _seat(i, false),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (!compact)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                        child: _buildTurnBanner(compact: false),
+                      ),
+                    if (publicView.lastChallengeSummary != null)
+                      _buildChallengeBanner(publicView.lastChallengeSummary!),
+                    if (!compact) _buildGameLogPanel(),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
         Positioned.fill(
           child: IgnorePointer(
@@ -121,110 +181,203 @@ class _MasterTableState extends State<MasterTableView>
     );
   }
 
-  Widget _buildCompactLayout() {
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _buildSeatsWrap(),
-          const SizedBox(height: 8),
-          Row(
-            children: <Widget>[
-              CardBackStackWidget(key: _pile, count: publicView.pileCount),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    _buildPileMeta(),
-                    const SizedBox(height: 6),
-                    _buildTurnBanner(compact: true),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (publicView.lastChallengeSummary != null) ...<Widget>[
-            const SizedBox(height: 6),
-            _buildChallengeBanner(publicView.lastChallengeSummary!),
-          ],
-          if (gameLog.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 6),
-            Text(
-              gameLog.first,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white54, fontSize: 12),
-            ),
-          ],
-        ],
+  Widget _felt(bool oval, Widget child) => Stack(
+    children: [
+      Positioned.fill(
+        child: RepaintBoundary(
+          child: CustomPaint(painter: TableFelt(oval: oval)),
+        ),
       ),
-    );
+      child,
+    ],
+  );
+
+  // Fall back to wrapping rows when either the pile or another seat
+  // would intersect a seat. No fixed player limit.
+  List<Rect>? _seatPositions(Size size) {
+    final players = publicView.players.length;
+    final center = size.center(Offset.zero);
+    final pile = Rect.fromCenter(center: center, width: 110, height: 146);
+    final seats = <Rect>[];
+    final width = (size.width * .22).clamp(96.0, 144.0);
+    const height = 80.0;
+    for (var i = 0; i < players; i++) {
+      final angle = math.pi / 2 + 2 * math.pi * i / players;
+      final point =
+          center +
+          Offset(
+            (center.dx - width / 2 - 6) * math.cos(angle),
+            (center.dy - height / 2 - 6) * math.sin(angle),
+          );
+      final rect = Rect.fromCenter(center: point, width: width, height: height);
+      if (rect.left < 0 ||
+          rect.right > size.width ||
+          rect.overlaps(pile) ||
+          seats.any(rect.inflate(5).overlaps)) {
+        return null;
+      }
+      seats.add(rect);
+    }
+    return seats;
   }
 
-  Widget _buildFullLayout() {
+  Widget _rows(double width) {
+    final columns = math.max(1, (width / 100).floor());
+    final seatWidth = math.min(152.0, (width - (columns - 1) * 6) / columns);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _buildSeatsWrap(),
-        const SizedBox(height: 16),
-        Expanded(
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                CardBackStackWidget(key: _pile, count: publicView.pileCount),
-                const SizedBox(height: 10),
-                _buildPileMeta(),
-              ],
-            ),
-          ),
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          alignment: WrapAlignment.center,
+          children: [
+            for (var i = 0; i < publicView.players.length; i++)
+              SizedBox(
+                width: seatWidth,
+                height: compact ? 38 : 80,
+                child: _seat(i, compact),
+              ),
+          ],
         ),
-        if (publicView.lastChallengeSummary != null) ...<Widget>[
-          _buildChallengeBanner(publicView.lastChallengeSummary!),
-          const SizedBox(height: 10),
-        ],
-        _buildTurnBanner(compact: false),
-        const SizedBox(height: 12),
-        _buildGameLogPanel(),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _pileCards(),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildPileMeta(),
+                  if (compact) ...[
+                    const SizedBox(height: 4),
+                    _buildTurnBanner(compact: true),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (compact && gameLog.isNotEmpty)
+          Text(
+            gameLog.first,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
       ],
     );
   }
 
-  Widget _buildSeatsWrap() {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      alignment: WrapAlignment.center,
-      children: publicView.players
-          .map((player) {
-            final isTurn =
-                publicView.winnerPlayerId == null &&
-                publicView.currentTurnPlayerId == player.playerId;
-            return Container(
-              key: _seats.putIfAbsent(player.playerId, () => GlobalKey()),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: isTurn
-                    ? const Color(0xFF0A2414)
-                    : const Color(0xFF121212),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isTurn ? kCardClubGreen : const Color(0xFF333333),
-                  width: isTurn ? 1.8 : 1.0,
+  Widget _pileCards() => KeyedSubtree(
+    key: _pile,
+    child: TableFan(
+      key: const ValueKey('tablePile'),
+      count: publicView.pileCount,
+      pile: true,
+    ),
+  );
+
+  Widget _centerPile() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [_pileCards(), _buildPileMeta()],
+  );
+
+  Widget _seat(int i, bool small) {
+    final player = publicView.players[i];
+    final id = player.playerId;
+    final name = _nameOf(id);
+    final active =
+        (publicView.winnerPlayerId ?? publicView.currentTurnPlayerId) == id;
+    const colors = [
+      0xff854834,
+      0xff354d85,
+      0xff805482,
+      0xff23665b,
+      0xff78592c,
+      0xff425d74,
+    ];
+    final avatar = CircleAvatar(
+      radius: small ? 11 : 15,
+      backgroundColor: Color(colors[i % colors.length]),
+      child: Text(
+        name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase(),
+        style: TextStyle(
+          fontSize: small ? 11 : 14,
+          color: Colors.white,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+    final label = Text(
+      '$name • ${player.cardCount}',
+      maxLines: 1,
+      style: TextStyle(
+        color: active ? tableGold : Colors.white,
+        fontSize: small ? 13 : 15,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    return Semantics(
+      key: ValueKey('seat_$id'),
+      selected: active,
+      label: '$name, ${player.cardCount} cards',
+      excludeSemantics: true,
+      child: AnimatedContainer(
+        key: _seats.putIfAbsent(id, () => GlobalKey()),
+        duration: const Duration(milliseconds: 210),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xff303121) : const Color(0xf0082925),
+          borderRadius: BorderRadius.circular(small ? 20 : 16),
+          border: Border.all(
+            color: active ? tableGold : Colors.white24,
+            width: active ? 2 : 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: active ? const Color(0x66ffc962) : Colors.black26,
+              blurRadius: active ? 13 : 4,
+            ),
+          ],
+        ),
+        child: Tooltip(
+          message: '$name • ${player.cardCount}',
+          child: small
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    avatar,
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          avatar,
+                          const SizedBox(width: 6),
+                          if (player.cardCount > 0)
+                            TableFan(count: player.cardCount),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Flexible(
+                      child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                    ),
+                  ],
                 ),
-              ),
-              child: Text(
-                '${_nameOf(player.playerId)} • ${player.cardCount}',
-                style: TextStyle(
-                  color: isTurn ? kCardClubGreen : Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
-              ),
-            );
-          })
-          .toList(growable: false),
+        ),
+      ),
     );
   }
 
@@ -249,9 +402,9 @@ class _MasterTableState extends State<MasterTableView>
               ? 'Declared: -'
               : 'Declared: ${rankShortLabel(declared)}',
           style: TextStyle(
-            color: declared != null ? kCardClubGreen : Colors.white54,
+            color: declared != null ? tableGold : Colors.white54,
             fontWeight: FontWeight.w600,
-            fontSize: 14,
+            fontSize: compact ? 15 : 18,
           ),
         ),
       ],
@@ -271,15 +424,15 @@ class _MasterTableState extends State<MasterTableView>
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 14, vertical: compact ? 7 : 11),
       decoration: BoxDecoration(
-        color: const Color(0xFF0A2414),
+        color: const Color(0xFF092C25),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kCardClubGreen),
+        border: Border.all(color: tableGold),
       ),
       alignment: Alignment.center,
       child: Text(
         text,
         style: TextStyle(
-          color: kCardClubGreen,
+          color: tableGold,
           fontWeight: FontWeight.w700,
           fontSize: compact ? 13 : 15,
         ),
@@ -313,9 +466,9 @@ class _MasterTableState extends State<MasterTableView>
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF101010),
+        color: const Color(0xFF061915),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFF262626)),
+        border: Border.all(color: const Color(0xFF16362E)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -341,7 +494,7 @@ class _MasterTableState extends State<MasterTableView>
                 child: Text(
                   '• ${entry.value}',
                   style: TextStyle(
-                    color: entry.key == 0 ? kCardClubGreen : Colors.white60,
+                    color: entry.key == 0 ? tableGold : Colors.white60,
                     fontSize: 12,
                   ),
                 ),

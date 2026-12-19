@@ -96,6 +96,12 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.9 — Master Table
+
+Added textured felt, oval rails, initial avatars, gold turn highlights and face-down fans derived from public counts. The full table switches to rows if seats would overlap. Compact mode uses smaller seats and the latest action. Collection flights retain pile and seat targets.
+
+Both analyzers passed with fatal infos. All 30 Flutter and 52 Dart tests passed. Widget tests cover 4, 6, 7 and 12 seats, portrait and landscape placement, long names and public-only rendering. Check contrast, scrolling and turn visibility on Android hardware.
+
 ## 3C.8 — Bot strategy and personalities
 
 Setup shows six rotating seat profiles and four difficulty levels. Normal is the default. Bots weigh public challenge outcomes, pile size, remaining counts and their own cards. Restart resets memory and retains difficulty. Normal pacing varies independently of the strategy seed. Fast mode stays at 150 ms.
