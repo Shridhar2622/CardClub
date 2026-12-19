@@ -96,6 +96,14 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.2 — Circular hand scrolling
+
+Both fans now move cards around a fixed center. Swipe velocity drives a bounded spring snap. Center cards grow by up to 4%. Badge and flight positions use the same arc. Small hands stay centered.
+
+Both analyzers passed with fatal infos. All 25 Flutter and 50 Dart tests passed. The new widget test checks the arc, snapping, tapping and selection across flings to both ends.
+
+On Android, check slow drags and fast flings on both rows, badge clearance, and selection near the edges. Device verification remains pending.
+
 ## 3C.1 — Flexible card quantities
 
 Only the declared rank stays locked. The engine accepts any nonempty set of distinct owned cards during a legal play turn. The hand and bots follow the same rule. Protocol v1 keeps requiredCardCount as null. The actual latest play count remains public.

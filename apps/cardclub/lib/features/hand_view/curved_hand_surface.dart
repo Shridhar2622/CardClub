@@ -45,15 +45,26 @@ class FanSlot {
 
   /// Rotation in radians around the card center.
   final double angle;
+
+  /// Subtle emphasis for the card passing through the center.
+  double get scale => 1 + 0.04 * (1 - angle.abs() / 0.1).clamp(0.0, 1.0);
 }
 
 /// Layout output for a curved fan row.
 class FanLayout {
   /// Creates a fan layout.
-  const FanLayout({required this.contentWidth, required this.slots});
+  const FanLayout({
+    required this.contentWidth,
+    required this.slots,
+    this.offset = 0,
+    this.step = 1,
+  });
 
   /// Total scrollable width (`>= viewportWidth`).
   final double contentWidth;
+
+  /// Clamped scroll position and distance between adjacent snap points.
+  final double offset, step;
 
   /// Slot positions for each item.
   final List<FanSlot> slots;
@@ -111,6 +122,7 @@ FanLayout computeFanLayout({
   required double minStep,
   required double maxStep,
   double maxTotalAngle = 0.24,
+  double scrollOffset = 0,
 }) {
   if (count <= 0) {
     return FanLayout(contentWidth: viewportWidth, slots: const <FanSlot>[]);
@@ -123,31 +135,69 @@ FanLayout computeFanLayout({
     );
   }
 
-  const horizontalMargin = 20.0;
-  final availableSpan = math.max(
-    cardWidth,
-    viewportWidth - horizontalMargin * 2 - cardWidth,
-  );
-  final step = (availableSpan / (count - 1)).clamp(minStep, maxStep);
-  final totalSpan = (count - 1) * step + cardWidth;
-  final contentWidth = math.max(
-    viewportWidth,
-    totalSpan + horizontalMargin * 2,
-  );
-  final startX = (contentWidth - totalSpan) / 2.0;
-  final spreadAngle = math.min(maxTotalAngle, count * 0.032);
-
+  final span = math.max(0.0, viewportWidth - 40 - cardWidth);
+  final scrolling = span < minStep * (count - 1);
+  final step = scrolling ? minStep : math.min(maxStep, span / (count - 1));
+  // Leave a whole number of slots on each side of the central card.
+  final side = scrolling
+      ? (span / (2 * step)).floorToDouble()
+      : (count - 1) / 2;
+  final extent = scrolling ? (count - 1 - 2 * side) * step : 0.0;
+  final offset = scrollOffset.clamp(0.0, extent);
+  final half = math.max(1.0, viewportWidth / 2);
+  final radius = math.max(half / maxTotalAngle, half * half / (2 * arcDrop));
   final slots = List<FanSlot>.generate(count, (i) {
-    final t = (i / (count - 1)) * 2.0 - 1.0;
+    final distance = (i - side) * step - offset;
+    // Extend offscreen slots tangentially so large decks never wrap around.
+    final visible = distance.clamp(-half - cardWidth, half + cardWidth);
+    final angle = visible / radius;
+    final x = radius * math.sin(angle) + (distance - visible);
     return FanSlot(
       index: i,
-      left: startX + i * step,
-      top: baseTop + (t * t) * arcDrop,
-      angle: t * spreadAngle,
+      left: offset + (viewportWidth - cardWidth) / 2 + x,
+      top: baseTop + radius * (1 - math.cos(angle)),
+      angle: angle,
     );
   }, growable: false);
+  return FanLayout(
+    contentWidth: viewportWidth + extent,
+    slots: slots,
+    offset: offset,
+    step: step,
+  );
+}
 
-  return FanLayout(contentWidth: contentWidth, slots: slots);
+class _FanPhysics extends ClampingScrollPhysics {
+  const _FanPhysics(this.step, {super.parent});
+  final double step;
+
+  @override
+  _FanPhysics applyTo(ScrollPhysics? ancestor) =>
+      _FanPhysics(step, parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    if (position.outOfRange) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+    final projected = position.pixels + velocity * 0.12;
+    final target = ((projected / step).round() * step).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    final tolerance = toleranceFor(position);
+    if ((target - position.pixels).abs() < tolerance.distance) return null;
+    return ScrollSpringSimulation(
+      spring,
+      position.pixels,
+      target,
+      velocity,
+      tolerance: tolerance,
+    );
+  }
 }
 
 /// Unclipped quantity pill rendered above overlapping rank stacks.
@@ -242,6 +292,20 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
 
   final ScrollController _upperScrollController = ScrollController();
   final ScrollController _lowerScrollController = ScrollController();
+  @override
+  void initState() {
+    super.initState();
+    _upperScrollController.addListener(_rotate);
+    _lowerScrollController.addListener(_rotate);
+  }
+
+  void _rotate() => setState(() {});
+
+  Duration _motion(ScrollController controller) =>
+      controller.hasClients && controller.position.isScrollingNotifier.value
+      ? Duration.zero
+      : const Duration(milliseconds: 260);
+
   final Map<String, _FlightEntry> _flights = <String, _FlightEntry>{};
 
   @override
@@ -342,7 +406,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       cardWidth: upperCardWidth,
       baseTop: 6.0,
       arcDrop: 10.0,
-      minStep: upperCardWidth * 0.56,
+      minStep: upperCardWidth * 0.72,
+      scrollOffset: _upperScrollOffset,
       maxStep: upperCardWidth * 0.85,
       maxTotalAngle: 0.18,
     );
@@ -360,7 +425,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         fromTop: lowerZoneTop + sourceSlot.top,
         fromAngle: sourceSlot.angle,
         fromScale: 1.0,
-        toLeft: targetSlot.left - _upperScrollOffset,
+        toLeft: targetSlot.left - nextUpperLayout.offset,
         toTop: upperZoneTop + targetSlot.top,
         toAngle: targetSlot.angle,
         toScale: 1.0,
@@ -393,7 +458,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       cardWidth: lowerCardWidth,
       baseTop: 12.0,
       arcDrop: 18.0,
-      minStep: lowerCardWidth * 0.52,
+      minStep: lowerCardWidth * 0.72,
+      scrollOffset: _lowerScrollOffset,
       maxStep: lowerCardWidth * 0.82,
     );
 
@@ -406,7 +472,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         fromTop: upperZoneTop + sourceSlot.top,
         fromAngle: sourceSlot.angle,
         fromScale: 1.0,
-        toLeft: targetSlot.left - _lowerScrollOffset,
+        toLeft: targetSlot.left - nextLowerLayout.offset,
         toTop: lowerZoneTop + targetSlot.top,
         toAngle: targetSlot.angle,
         toScale: 1.0,
@@ -437,7 +503,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       cardWidth: lowerCardWidth,
       baseTop: 12.0,
       arcDrop: 18.0,
-      minStep: lowerCardWidth * 0.52,
+      minStep: lowerCardWidth * 0.72,
+      scrollOffset: _lowerScrollOffset,
       maxStep: lowerCardWidth * 0.82,
     );
 
@@ -459,7 +526,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         fromTop: upperZoneTop + sourceSlot.top,
         fromAngle: sourceSlot.angle,
         fromScale: 1.0,
-        toLeft: targetSlot.left - _lowerScrollOffset,
+        toLeft: targetSlot.left - nextLowerLayout.offset,
         toTop: lowerZoneTop + targetSlot.top,
         toAngle: targetSlot.angle,
         toScale: 1.0,
@@ -513,7 +580,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           cardWidth: upperCardWidth,
           baseTop: 6.0,
           arcDrop: 10.0,
-          minStep: upperCardWidth * 0.56,
+          minStep: upperCardWidth * 0.72,
+          scrollOffset: _upperScrollOffset,
           maxStep: upperCardWidth * 0.85,
           maxTotalAngle: 0.18,
         );
@@ -524,7 +592,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           cardWidth: lowerCardWidth,
           baseTop: 12.0,
           arcDrop: 18.0,
-          minStep: lowerCardWidth * 0.52,
+          minStep: lowerCardWidth * 0.72,
+          scrollOffset: _lowerScrollOffset,
           maxStep: lowerCardWidth * 0.82,
         );
 
@@ -552,8 +621,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                       )
                     : SingleChildScrollView(
                         controller: _upperScrollController,
+                        physics: _FanPhysics(upperLayout.step),
                         scrollDirection: Axis.horizontal,
-                        clipBehavior: Clip.none,
+                        clipBehavior: Clip.hardEdge,
                         child: SizedBox(
                           width: upperLayout.contentWidth,
                           height: upperZoneHeight,
@@ -568,29 +638,32 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                     _flights[card.cardId]?.toSelected ?? false;
                                 return AnimatedPositioned(
                                   key: ValueKey<String>('upper_${card.cardId}'),
-                                  duration: const Duration(milliseconds: 260),
+                                  duration: _motion(_upperScrollController),
                                   curve: Curves.easeOutCubic,
                                   left: slot.left,
                                   top: slot.top,
                                   child: AnimatedRotation(
-                                    duration: const Duration(milliseconds: 260),
+                                    duration: _motion(_upperScrollController),
                                     curve: Curves.easeOutCubic,
                                     turns: slot.angle / (2 * math.pi),
-                                    child: Opacity(
-                                      opacity: inFlight ? 0.0 : 1.0,
-                                      child: PlayingCardWidget(
-                                        card: card,
-                                        width: upperCardWidth,
-                                        isSelected: true,
-                                        liftOnSelect: false,
-                                        minimalHighlight: true,
-                                        onTap: () => _handleTapSelectedCard(
+                                    child: Transform.scale(
+                                      scale: slot.scale,
+                                      child: Opacity(
+                                        opacity: inFlight ? 0.0 : 1.0,
+                                        child: PlayingCardWidget(
                                           card: card,
-                                          sourceSlot: slot,
-                                          viewportWidth: viewportWidth,
-                                          lowerCardWidth: lowerCardWidth,
-                                          lowerZoneTop: lowerZoneTop,
-                                          upperZoneTop: upperZoneTop,
+                                          width: upperCardWidth,
+                                          isSelected: true,
+                                          liftOnSelect: false,
+                                          minimalHighlight: true,
+                                          onTap: () => _handleTapSelectedCard(
+                                            card: card,
+                                            sourceSlot: slot,
+                                            viewportWidth: viewportWidth,
+                                            lowerCardWidth: lowerCardWidth,
+                                            lowerZoneTop: lowerZoneTop,
+                                            upperZoneTop: upperZoneTop,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -613,8 +686,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                     ? const SizedBox.shrink()
                     : SingleChildScrollView(
                         controller: _lowerScrollController,
+                        physics: _FanPhysics(lowerLayout.step),
                         scrollDirection: Axis.horizontal,
-                        clipBehavior: Clip.none,
+                        clipBehavior: Clip.hardEdge,
                         child: SizedBox(
                           width: lowerLayout.contentWidth,
                           height: lowerZoneHeight,
@@ -639,7 +713,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                     key: ValueKey<String>(
                                       'badge_${rankGroups[i].rank.name}',
                                     ),
-                                    duration: const Duration(milliseconds: 260),
+                                    duration: _motion(_lowerScrollController),
                                     curve: Curves.easeOutCubic,
                                     left:
                                         lowerLayout.slots[i].left +
@@ -743,27 +817,30 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   }) {
     return AnimatedPositioned(
       key: ValueKey<String>('lower_${group.rank.name}'),
-      duration: const Duration(milliseconds: 260),
+      duration: _motion(_lowerScrollController),
       curve: Curves.easeOutCubic,
       left: slot.left,
       top: slot.top,
       child: AnimatedRotation(
-        duration: const Duration(milliseconds: 260),
+        duration: _motion(_lowerScrollController),
         curve: Curves.easeOutCubic,
         turns: slot.angle / (2 * math.pi),
-        child: PlayingCardWidget(
-          card: group.representative,
-          width: lowerCardWidth,
-          isSelected: false,
-          liftOnSelect: false,
-          minimalHighlight: true,
-          onTap: () => _handleTapRankStack(
-            group: group,
-            sourceSlot: slot,
-            viewportWidth: viewportWidth,
-            upperCardWidth: upperCardWidth,
-            lowerZoneTop: lowerZoneTop,
-            upperZoneTop: upperZoneTop,
+        child: Transform.scale(
+          scale: slot.scale,
+          child: PlayingCardWidget(
+            card: group.representative,
+            width: lowerCardWidth,
+            isSelected: false,
+            liftOnSelect: false,
+            minimalHighlight: true,
+            onTap: () => _handleTapRankStack(
+              group: group,
+              sourceSlot: slot,
+              viewportWidth: viewportWidth,
+              upperCardWidth: upperCardWidth,
+              lowerZoneTop: lowerZoneTop,
+              upperZoneTop: upperZoneTop,
+            ),
           ),
         ),
       ),

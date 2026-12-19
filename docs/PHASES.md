@@ -1,7 +1,7 @@
 # CardClub Phases
 
 - **Current Phase:** Phase 3 — Bluff Game UI & Multiplayer Integration (Step C in progress)
-- **Current Status:** 3C.1 complete. Next is 3C.2 circular scrolling. Emulator and physical phone verification pending.
+- **Current Status:** 3C.1–3C.2 complete. Next is 3C.3 sorted declaration ranks. Emulator and physical phone verification pending.
 
 ## Phase Tracker
 

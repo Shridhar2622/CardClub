@@ -84,7 +84,7 @@ Build the minimal, pure-black (`#000000`) **Bluff** game UI in `apps/cardclub` i
 ## Step C — approved incremental refinements
 
 - [x] 3C.1 Allow any nonempty selection while keeping the rank locked. Cover engine, bots, UI and protocol v1 compatibility.
-- [ ] 3C.2 Circular hand scrolling
+- [x] 3C.2 Circular hand scrolling
 - [ ] 3C.3 Sorted declaration ranks
 - [ ] 3C.4 Floating quantity controls
 - [ ] 3C.5 Sorted collection flights

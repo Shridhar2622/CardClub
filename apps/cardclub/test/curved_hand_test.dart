@@ -52,6 +52,58 @@ void main() {
   });
 
   group('CurvedHandSurface widget interactions & animations', () {
+    testWidgets('swipe rotates cards through the fixed crown and snaps', (
+      tester,
+    ) async {
+      final hand = [
+        for (final rank in Rank.values) _card(rank.name, Suit.spades, rank),
+      ];
+      var selected = <String>{};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: StatefulBuilder(
+                builder: (context, setState) => CurvedHandSurface(
+                  hand: hand,
+                  selectedCardIds: selected,
+                  onSelectionChanged: (ids) => setState(() => selected = ids),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final cards = find.byType(PlayingCardWidget);
+      List<Offset> centers() => [
+        for (var i = 0; i < 13; i++) tester.getCenter(cards.at(i)),
+      ];
+      final before = centers();
+      final crown = before.reduce((a, b) => a.dy < b.dy ? a : b);
+      expect(crown.dx, closeTo(180, 1));
+      await tester.dragFrom(crown, const Offset(-112, 0));
+      await tester.pumpAndSettle();
+      final after = centers();
+      final previous = before.indexOf(crown);
+      expect(after[previous].dy, greaterThan(crown.dy + 1));
+      final next = after.indexWhere((p) => (p - crown).distance < 1);
+      expect(next, greaterThan(previous));
+      expect(selected, isEmpty);
+      await tester.tapAt(crown);
+      expect(selected, {hand[next].cardId});
+      await tester.pumpAndSettle();
+      for (final direction in [-1.0, 1.0]) {
+        await tester.flingFrom(crown, Offset(145 * direction, 0), 4500);
+        await tester.pumpAndSettle();
+        final edge = direction < 0 ? hand.last : hand.first;
+        final stack = find.byKey(ValueKey('lower_${edge.rank.name}'));
+        expect(tester.getCenter(stack).dx, inInclusiveRange(0, 360));
+        expect(selected, {hand[next].cardId});
+      }
+    });
+
     testWidgets(
       'badges show only for count > 1, support > 9, and stay unclipped',
       (tester) async {
