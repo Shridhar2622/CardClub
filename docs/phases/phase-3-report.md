@@ -96,6 +96,12 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.8 — Bot strategy and personalities
+
+Setup shows six rotating seat profiles and four difficulty levels. Normal is the default. Bots weigh public challenge outcomes, pile size, remaining counts and their own cards. Restart resets memory and retains difficulty. Normal pacing varies independently of the strategy seed. Fast mode stays at 150 ms.
+
+Both analyzers passed with fatal infos. All 52 Dart and 29 Flutter tests passed, including 12 seeded mixed-profile games and decision comparisons. Check difficulty balance and pacing in manual play.
+
 ## 3C.7 — Privacy Mode
 
 The eye toggle covers the private hand immediately and flips six decorative backs into view. Hold to peek temporarily reveals the hand with controls disabled. Inactivity cancels peeking and leaves the hand hidden until manually revealed. The mounted hand retains selections. A hidden player gets a haptic cue on turn arrival.

@@ -151,7 +151,9 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     'Bot Zara',
   ];
 
-  final BluffBotStrategy _bot = const BalancedBluffBot();
+  BotDifficulty _difficulty = BotDifficulty.normal;
+  final _history = <String, double>{};
+  int _turn = 0;
   Timer? _botTimer;
   int _generation = 0;
   late Random _botRandom;
@@ -187,10 +189,14 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     required BluffConfig config,
     required BotSpeed speed,
     required int seed,
+    BotDifficulty difficulty = BotDifficulty.normal,
     bool startPaused = false,
   }) {
     _cancelTimerAndBumpGeneration();
     _botRandom = Random(seed);
+    _difficulty = difficulty;
+    _history.clear();
+    _turn = 0;
     final engineState = BluffEngine.newGame(config, random: Random(seed));
     state = BotMatchState._withEngine(
       engineState,
@@ -214,6 +220,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
       config: cfg,
       speed: state.speed,
       seed: state.seed,
+      difficulty: _difficulty,
       startPaused: state.paused,
     );
   }
@@ -295,6 +302,9 @@ class BotMatchRunner extends Notifier<BotMatchState> {
   void loadDebugScenario(BotDebugScenario scenario) {
     _cancelTimerAndBumpGeneration();
     _botRandom = Random(777);
+    _difficulty = BotDifficulty.normal;
+    _history.clear();
+    _turn = 0;
 
     PlayingCard c(String id, Suit s, Rank r) =>
         PlayingCard(cardId: id, suit: s, rank: r);
@@ -457,6 +467,14 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
     try {
       final result = BluffEngine.apply(current, action);
+      _turn++;
+      if (action is ChallengeAction) {
+        final summary = result.state.publicView().lastChallengeSummary!;
+        final id = summary.challengedPlayerId;
+        // Discount older public outcomes. Unchallenged plays reveal nothing.
+        _history[id] =
+            (_history[id] ?? 0) * .65 + (summary.wasBluff ? .35 : -.35);
+      }
       final entries = result.events.map(_formatEvent).toList();
       final updatedLog = <String>[...entries.reversed, ...state.gameLog];
       state = state.copyWith(
@@ -492,7 +510,10 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     // Only one bot action can be scheduled at a time.
     _botTimer?.cancel();
     final expectedGen = _generation;
-    _botTimer = Timer(state.speed.delay, () {
+    final delay = state.speed == BotSpeed.fast
+        ? state.speed.delay
+        : Duration(milliseconds: 750 + Random(state.seed + _turn).nextInt(601));
+    _botTimer = Timer(delay, () {
       _executeBotTurn(expectedGeneration: expectedGen);
     });
   }
@@ -511,8 +532,15 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
     // Bot sees ONLY its own BluffPlayerView (never BluffState or other hands).
     final botView = current.viewFor(actor);
-    final action = _bot.decide(
+    final strategy = BalancedBluffBot(
+      personality: BotPersonality.forSeat(
+        botView.publicView.playerIds.indexOf(actor) - 1,
+      ),
+      difficulty: _difficulty,
+    );
+    final action = strategy.decide(
       botView,
+      opponentHistory: _history,
       random: _botRandom,
       deckCount: state.deckCount,
     );

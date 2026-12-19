@@ -10,6 +10,79 @@ PlayingCard _c(String id, Suit s, Rank r) =>
 void main() {
   const bot = BalancedBluffBot();
 
+  test(
+      'personality and public history change decisions on the same private view',
+      () {
+    final state = BluffEngine.fromHands(
+      playerIds: const ['A', 'B'],
+      direction: TurnDirection.clockwise,
+      hands: {
+        'A': [
+          _c('a', Suit.hearts, Rank.ace),
+          _c('b', Suit.spades, Rank.queen),
+          _c('c', Suit.clubs, Rank.king)
+        ],
+        'B': [
+          _c('d', Suit.spades, Rank.two),
+          _c('e', Suit.hearts, Rank.three),
+          _c('f', Suit.clubs, Rank.five)
+        ],
+      },
+    );
+    final view = BluffEngine.apply(
+            state,
+            const PlayCardsAction(
+                playerId: 'A', cardIds: ['a'], declaredRank: Rank.ace))
+        .state
+        .viewFor('B');
+    int count<T>(BotPersonality profile,
+        {double reputation = 0, BotDifficulty level = BotDifficulty.expert}) {
+      final strategy =
+          BalancedBluffBot(personality: profile, difficulty: level);
+      final rng = Random(44);
+      return List.generate(
+          500,
+          (_) => strategy.decide(view,
+              random: rng,
+              opponentHistory: {'A': reputation})).whereType<T>().length;
+    }
+
+    expect(count<PlayCardsAction>(BotPersonality.trickster),
+        greaterThan(count<PlayCardsAction>(BotPersonality.conservative)));
+    expect(count<ChallengeAction>(BotPersonality.detective),
+        greaterThan(count<ChallengeAction>(BotPersonality.trickster)));
+    expect(
+        count<ChallengeAction>(BotPersonality.strategist, reputation: 1),
+        greaterThan(
+            count<ChallengeAction>(BotPersonality.strategist, reputation: -1)));
+    expect(
+        count<ChallengeAction>(BotPersonality.strategist,
+            reputation: 1, level: BotDifficulty.easy),
+        count<ChallengeAction>(BotPersonality.strategist,
+            reputation: -1, level: BotDifficulty.easy));
+  });
+
+  test('mixed profiles finish seeded matches at every difficulty', () {
+    for (final level in BotDifficulty.values) {
+      for (final seed in [4, 21, 93]) {
+        final random = Random(seed);
+        final seats = BotPersonality.values.map((p) => p.name).toList();
+        var state = BluffEngine.newGame(
+            BluffConfig(playerIds: seats, deckCount: 1),
+            random: random);
+        for (var i = 0; i < 1500 && state.winnerPlayerId == null; i++) {
+          final id = state.currentTurnPlayerId ?? seats.first;
+          final strategy = BalancedBluffBot(
+              personality: BotPersonality.values.byName(id), difficulty: level);
+          state = BluffEngine.apply(
+                  state, strategy.decide(state.viewFor(id), random: random))
+              .state;
+        }
+        expect(state.winnerPlayerId, isNotNull, reason: '$level seed $seed');
+      }
+    }
+  });
+
   test('2-player bot match completes cleanly without illegal actions', () {
     final rng = Random(101);
     var state = BluffEngine.newGame(

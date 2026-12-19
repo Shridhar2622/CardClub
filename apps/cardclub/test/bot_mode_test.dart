@@ -246,6 +246,10 @@ void main() {
       expect(find.text('Bot Alex'), findsOneWidget);
       expect(find.text('Bot Sam'), findsOneWidget);
       expect(find.text('Bot Max'), findsOneWidget);
+      expect(find.text('Trickster'), findsOneWidget);
+      expect(find.text('Detective'), findsOneWidget);
+      expect(find.text('Gambler'), findsOneWidget);
+      expect(find.text('Expert'), findsOneWidget);
       expect(find.text('4'), findsOneWidget);
     });
 
@@ -285,6 +289,9 @@ void main() {
         expect(find.text('7'), findsOneWidget);
 
         // Switch speed to Fast.
+        await tester.ensureVisible(find.text('Expert'));
+        await tester.tap(find.text('Expert'));
+        await tester.ensureVisible(find.text('Fast'));
         await tester.tap(find.text('Fast'));
         await tester.pump();
 

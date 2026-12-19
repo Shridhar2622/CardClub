@@ -26,6 +26,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
   int _cardsPerPlayer = 8;
   TurnDirection _direction = TurnDirection.clockwise;
   BotSpeed _speed = BotSpeed.normal;
+  BotDifficulty _difficulty = BotDifficulty.normal;
   bool _showTestPanel = false;
   bool _startPaused = false;
   final TextEditingController _seedController = TextEditingController();
@@ -67,6 +68,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
         .startMatch(
           config: config,
           speed: _speed,
+          difficulty: _difficulty,
           seed: seed,
           startPaused: kDebugMode && _startPaused,
         );
@@ -143,15 +145,30 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
                                   : const Color(0xFF333333),
                             ),
                           ),
-                          child: Text(
-                            name,
-                            style: TextStyle(
-                              color: name == 'You'
-                                  ? kCardClubGreen
-                                  : Colors.white70,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                name,
+                                style: TextStyle(
+                                  color: name == 'You'
+                                      ? kCardClubGreen
+                                      : Colors.white70,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (name != 'You')
+                                Text(
+                                  BotPersonality.forSeat(
+                                    roster.indexOf(name) - 1,
+                                  ).label,
+                                  style: const TextStyle(
+                                    color: kCardClubGreen,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       )
@@ -183,6 +200,24 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
                       selected: _speed == BotSpeed.fast,
                       onTap: () => setState(() => _speed = BotSpeed.fast),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Bot difficulty',
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final level in BotDifficulty.values)
+                      _choiceChip(
+                        label: level.label,
+                        selected: _difficulty == level,
+                        onTap: () => setState(() => _difficulty = level),
+                      ),
                   ],
                 ),
               ],
