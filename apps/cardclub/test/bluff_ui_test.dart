@@ -2,6 +2,8 @@ import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
+import 'package:cardclub/features/hand_view/hand_view.dart';
+import 'package:cardclub/features/table_view/master_table_view.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
 import 'package:cardclub/features/lobby/host_lobby_screen.dart';
 import 'package:cardclub/features/lobby/join_game_screen.dart';
@@ -39,6 +41,124 @@ BluffState _sampleState() {
 }
 
 void main() {
+  testWidgets(
+    'truthful claim merges into the challenger stack only on landing',
+    (tester) async {
+      var state = BluffEngine.fromHands(
+        playerIds: const ['A', 'B', 'C'],
+        direction: TurnDirection.clockwise,
+        hands: {
+          'A': [
+            _c('ace1', Suit.spades, Rank.ace),
+            _c('k', Suit.clubs, Rank.king),
+          ],
+          'B': [_c('ace2', Suit.hearts, Rank.ace)],
+          'C': [_c('q', Suit.clubs, Rank.queen)],
+        },
+      );
+      state = BluffEngine.apply(
+        state,
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: ['ace1'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+      Widget screen() => MaterialApp(
+        home: Scaffold(
+          body: HandView(
+            playerView: state.viewFor('B'),
+            onPlay: (_, _) {},
+            onPass: () {},
+            onChallenge: () {},
+          ),
+        ),
+      );
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      state = BluffEngine.apply(
+        state,
+        const ChallengeAction(playerId: 'B'),
+      ).state;
+      await tester.pumpWidget(screen());
+      await tester.pump(const Duration(milliseconds: 150));
+      final badge = find.byKey(const ValueKey('badge_ace'));
+      expect(find.byKey(const ValueKey('incoming_ace1')), findsOneWidget);
+      expect(badge, findsNothing);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: badge, matching: find.text('2')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'collection flies once to the recipient and only backs are public',
+    (tester) async {
+      var state = BluffEngine.apply(
+        _sampleState(),
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: ['a1', 'a2'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+      Widget screen(String id) => MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              MasterTableView(
+                publicView: state.publicView(),
+                compact: true,
+                gameLog: const [],
+              ),
+              Expanded(
+                child: HandView(
+                  playerView: state.viewFor(id),
+                  onPlay: (_, _) {},
+                  onPass: () {},
+                  onChallenge: () {},
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpWidget(screen('A'));
+      await tester.pumpAndSettle();
+      state = BluffEngine.apply(
+        state,
+        const ChallengeAction(playerId: 'B'),
+      ).state;
+      await tester.pumpWidget(screen('A'));
+      await tester.pump(const Duration(milliseconds: 150));
+      final incoming = find.byKey(const ValueKey('incoming_a1'));
+      expect(incoming, findsOneWidget);
+      expect(find.byKey(const ValueKey('incoming_a2')), findsNothing);
+      expect(find.byKey(const ValueKey('collectionBack_0')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(MasterTableView),
+          matching: find.byType(PlayingCardWidget),
+        ),
+        findsNothing,
+      );
+      final start = tester.getCenter(incoming);
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(tester.getCenter(incoming).dy, greaterThan(start.dy));
+      expect(find.byKey(const ValueKey('incoming_a2')), findsOneWidget);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(screen('A'));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(incoming, findsNothing);
+      expect(find.byKey(const ValueKey('collectionBack_0')), findsNothing);
+      expect(find.byKey(const ValueKey('lower_king')), findsOneWidget);
+      await tester.pumpWidget(screen('C'));
+      expect(incoming, findsNothing);
+    },
+  );
+
   testWidgets(
     'Mode 1: switchable Table/Hand tabs + collapsible half/half + challenger-only reveal',
     (WidgetTester tester) async {

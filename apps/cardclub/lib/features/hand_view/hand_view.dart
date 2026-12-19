@@ -205,6 +205,8 @@ class _HandViewState extends State<HandView> {
 
   Widget _buildHandCards(List<PlayingCard> hand) {
     return CurvedHandSurface(
+      key: ValueKey(widget.playerView.playerId),
+      playerView: widget.playerView,
       hand: hand,
       selectedCardIds: _selectedCardIds,
       onSelectionChanged: (nextSelected) {

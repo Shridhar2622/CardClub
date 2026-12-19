@@ -1,0 +1,65 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_models/shared_models.dart';
+
+/// Only a live pile-to-hand transition starts a flight. A retained summary
+/// on a snapshot or a later pass must never replay it.
+String? collectionRecipient(BluffPublicView? before, BluffPublicView? after) {
+  final result = after?.lastChallengeSummary;
+  if (before == null ||
+      after == null ||
+      result == null ||
+      before.pileCount == 0 ||
+      after.pileCount != 0 ||
+      before.pileCount != result.pileSizeCollected) {
+    return null;
+  }
+  final id = result.wasBluff ? result.challengedPlayerId : result.challengerId;
+  int count(BluffPublicView view) =>
+      view.players.where((p) => p.playerId == id).firstOrNull?.cardCount ?? -1;
+  return count(after) - count(before) == before.pileCount ? id : null;
+}
+
+/// One bounded clock per surface, shared by all cards in the batch.
+class CollectionMotion extends AnimationController {
+  CollectionMotion({required super.vsync});
+
+  int _count = 0;
+  static const _flight = 460;
+  static int _delay(int i) => switch (i) {
+    0 => 0,
+    1 => 350,
+    2 => 580,
+    _ => 730 + (i - 3) * 80,
+  };
+
+  void start(int count) {
+    _count = count;
+    duration = Duration(
+      milliseconds: math.min(2500, _delay(count - 1)) + _flight,
+    );
+    forward(from: 0);
+  }
+
+  /// Negative before launch, then zero to one during flight.
+  double progress(int i) {
+    final spacing = math.min(1.0, 2500 / math.max(1, _delay(_count - 1)));
+    return (value * duration!.inMilliseconds - spacing * _delay(i)) / _flight;
+  }
+
+  Iterable<int> get airborne sync* {
+    if (!isAnimating) return;
+    for (var i = 0; i < _count; i++) {
+      final t = progress(i);
+      if (t < 0) break;
+      if (t < 1) yield i;
+    }
+  }
+
+  static Offset point(Offset start, Offset end, double t) {
+    final u = Curves.easeInOutCubic.transform(t);
+    final bend = Offset((end.dx < start.dx ? -1 : 1) * 28, -14);
+    return Offset.lerp(start, end, u)! + bend * (4 * u * (1 - u));
+  }
+}

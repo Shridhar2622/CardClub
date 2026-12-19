@@ -96,6 +96,12 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.5 — Sorted collection flights
+
+Live challenge resolutions send animated backs toward the recipient's public seat. Their private hand shows incoming cards flying into sorted slots, fading toward offscreen destinations. Launch intervals decrease and the batch takes at most 2.96 seconds. Badges update on arrival. Reduced motion skips the flights.
+
+Both analyzers passed with fatal infos. All 27 Flutter and 50 Dart tests passed. New tests cover both outcomes, public privacy, staggered launches, merging and refresh without replay. Verify large piles, both layouts and scrolling during collection on Android.
+
 ## 3C.4 — Floating quantity controls
 
 Tap a rank to select one or long-press to select all. The focused stack has circular minus, selected/total and plus controls. Tap the fraction to select the rest. Fully selected groups retain a dimmed lower control until deselected. Switching focus preserves partial selections.

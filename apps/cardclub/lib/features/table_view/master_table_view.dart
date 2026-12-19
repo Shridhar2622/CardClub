@@ -1,10 +1,11 @@
 import 'package:cardclub/features/bluff/card_formatters.dart';
+import 'package:cardclub/features/bluff/collection_motion.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
 /// Minimal, pure-black Master Table view consuming ONLY [BluffPublicView].
-class MasterTableView extends StatelessWidget {
+class MasterTableView extends StatefulWidget {
   /// Creates a Master Table view.
   const MasterTableView({
     super.key,
@@ -26,14 +27,97 @@ class MasterTableView extends StatelessWidget {
   /// Whether rendered inside Mode 1's compact ~35% top split.
   final bool compact;
 
+  @override
+  State<MasterTableView> createState() => _MasterTableState();
+}
+
+class _MasterTableState extends State<MasterTableView>
+    with SingleTickerProviderStateMixin {
+  BluffPublicView get publicView => widget.publicView;
+  List<String> get gameLog => widget.gameLog;
+  Map<String, String> get playerNames => widget.playerNames;
+  bool get compact => widget.compact;
+  final _pile = GlobalKey();
+  final _seats = <String, GlobalKey>{};
+  late final _motion = CollectionMotion(vsync: this);
+  String? _recipient;
+
+  @override
+  void didUpdateWidget(MasterTableView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final id = collectionRecipient(oldWidget.publicView, publicView);
+    if (id != null && !MediaQuery.disableAnimationsOf(context)) {
+      _recipient = id;
+      _motion.start(oldWidget.publicView.pileCount);
+    } else if (publicView.lastChallengeSummary == null) {
+      _motion.stop();
+      _recipient = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _motion.dispose();
+    super.dispose();
+  }
+
+  Widget _backs(BuildContext context, Widget? child) {
+    if (!_motion.isAnimating) return const SizedBox.shrink();
+    final root = this.context.findRenderObject() as RenderBox?;
+    final pile = _pile.currentContext?.findRenderObject() as RenderBox?;
+    final seat =
+        _seats[_recipient]?.currentContext?.findRenderObject() as RenderBox?;
+    if (root == null ||
+        pile == null ||
+        seat == null ||
+        !pile.hasSize ||
+        !seat.hasSize) {
+      return const SizedBox.shrink();
+    }
+    final from = pile.localToGlobal(
+      pile.size.center(Offset.zero),
+      ancestor: root,
+    );
+    final to = seat.localToGlobal(
+      seat.size.center(Offset.zero),
+      ancestor: root,
+    );
+    return Stack(
+      children: [for (final i in _motion.airborne) _back(i, from, to)],
+    );
+  }
+
+  Widget _back(int i, Offset from, Offset to) {
+    final t = _motion.progress(i);
+    final p = CollectionMotion.point(from, to, t);
+    return Positioned(
+      key: ValueKey('collectionBack_$i'),
+      left: p.dx - 34,
+      top: p.dy - 47,
+      child: Transform.scale(
+        scale: 0.85 - 0.6 * t,
+        child: const CardBackStackWidget(count: 1),
+      ),
+    );
+  }
+
   String _nameOf(String id) => playerNames[id] ?? id;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.black,
-      padding: EdgeInsets.all(compact ? 10 : 16),
-      child: compact ? _buildCompactLayout() : _buildFullLayout(),
+    return Stack(
+      children: [
+        Container(
+          color: Colors.black,
+          padding: EdgeInsets.all(compact ? 10 : 16),
+          child: compact ? _buildCompactLayout() : _buildFullLayout(),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(animation: _motion, builder: _backs),
+          ),
+        ),
+      ],
     );
   }
 
@@ -46,7 +130,7 @@ class MasterTableView extends StatelessWidget {
           const SizedBox(height: 8),
           Row(
             children: <Widget>[
-              CardBackStackWidget(count: publicView.pileCount),
+              CardBackStackWidget(key: _pile, count: publicView.pileCount),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -89,7 +173,7 @@ class MasterTableView extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                CardBackStackWidget(count: publicView.pileCount),
+                CardBackStackWidget(key: _pile, count: publicView.pileCount),
                 const SizedBox(height: 10),
                 _buildPileMeta(),
               ],
@@ -118,6 +202,7 @@ class MasterTableView extends StatelessWidget {
                 publicView.winnerPlayerId == null &&
                 publicView.currentTurnPlayerId == player.playerId;
             return Container(
+              key: _seats.putIfAbsent(player.playerId, () => GlobalKey()),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(
                 color: isTurn

@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:cardclub/features/bluff/collection_motion.dart';
+
 import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:flutter/services.dart';
@@ -289,6 +291,7 @@ class CurvedHandSurface extends StatefulWidget {
   /// Creates a curved dual-fan hand surface.
   const CurvedHandSurface({
     super.key,
+    this.playerView,
     required this.hand,
     required this.selectedCardIds,
     required this.onSelectionChanged,
@@ -296,6 +299,9 @@ class CurvedHandSurface extends StatefulWidget {
 
   /// All physical cards in the player's private hand.
   final List<PlayingCard> hand;
+
+  /// Local projection for detecting a live challenge collection.
+  final BluffPlayerView? playerView;
 
   /// Currently selected `cardId`s.
   final Set<String> selectedCardIds;
@@ -311,6 +317,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     with TickerProviderStateMixin {
   static const int _maxSimultaneousFlights = 12;
   Rank? _activeRank;
+  late final _collection = CollectionMotion(vsync: this)..addListener(_rotate);
+  List<PlayingCard> _incoming = const [];
 
   final ScrollController _upperScrollController = ScrollController();
   final ScrollController _lowerScrollController = ScrollController();
@@ -339,6 +347,29 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       _activeRank = null;
     }
     final validIds = widget.hand.map((c) => c.cardId).toSet();
+    final recipient = collectionRecipient(
+      oldWidget.playerView?.publicView,
+      widget.playerView?.publicView,
+    );
+    if (recipient != null &&
+        recipient == widget.playerView?.playerId &&
+        recipient == oldWidget.playerView?.playerId &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      final held = oldWidget.hand.map((c) => c.cardId).toSet();
+      final added = widget.hand.where((c) => !held.contains(c.cardId)).toList();
+      if (added.length == oldWidget.playerView!.publicView.pileCount) {
+        _incoming = added;
+        _collection.start(added.length);
+      }
+    }
+    if (_collection.isAnimating &&
+        _incoming.any(
+          (c) =>
+              !validIds.contains(c.cardId) ||
+              widget.selectedCardIds.contains(c.cardId),
+        )) {
+      _collection.stop();
+    }
     final staleFlightIds = _flights.keys
         .where((id) => !validIds.contains(id))
         .toList(growable: false);
@@ -349,6 +380,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
 
   @override
   void dispose() {
+    _collection.dispose();
     for (final entry in _flights.values) {
       entry.controller.dispose();
     }
@@ -594,6 +626,34 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
             upperCardWidth / CardSpriteAtlas.cardAspectRatio;
 
         final rankGroups = groupHandByRank(widget.hand, widget.selectedCardIds);
+        final pending = <String>{};
+        if (_collection.isAnimating) {
+          for (var i = 0; i < _incoming.length; i++) {
+            if (_collection.progress(i) < 1) {
+              pending.add(_incoming[i].cardId);
+            }
+          }
+        }
+        // Reserve the new slots at once, but only expose landed cards to taps.
+        final waiting = <int>{};
+        if (pending.isNotEmpty) {
+          for (var i = 0; i < rankGroups.length; i++) {
+            final group = rankGroups[i];
+            final ready = group.unselectedCards
+                .where((c) => !pending.contains(c.cardId))
+                .toList();
+            if (ready.isEmpty && group.selected.isEmpty) {
+              waiting.add(i);
+            } else if (ready.length != group.unselectedCards.length) {
+              rankGroups[i] = RankStackGroup(
+                rank: group.rank,
+                selected: group.selected,
+                unselectedCards: ready,
+              );
+            }
+          }
+        }
+        int landed(int i) => waiting.contains(i) ? 0 : rankGroups[i].count;
         final selectedCards = orderedSelectedCards(
           widget.hand,
           widget.selectedCardIds,
@@ -811,6 +871,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                               for (var i = 0; i < rankGroups.length; i++)
                                 _buildLowerStackCard(
                                   group: rankGroups[i],
+                                  waiting: landed(i) == 0,
                                   slot: lowerLayout.slots[i],
                                   lowerCardWidth: lowerCardWidth,
                                   onTap: () => add(i),
@@ -820,7 +881,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                 ),
                               // Pass 2: Quantity badges always above cards
                               for (var i = 0; i < rankGroups.length; i++)
-                                if (rankGroups[i].count > 1 && i != active)
+                                if (landed(i) > 1 && i != active)
                                   AnimatedPositioned(
                                     key: ValueKey<String>(
                                       'badge_${rankGroups[i].rank.name}',
@@ -832,9 +893,22 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                         lowerCardWidth -
                                         14,
                                     top: lowerLayout.slots[i].top - 6,
-                                    child: CardQuantityBadge(
-                                      count: rankGroups[i].count,
-                                      selected: rankGroups[i].selected.length,
+                                    child: TweenAnimationBuilder<double>(
+                                      key: ValueKey(landed(i)),
+                                      duration: const Duration(
+                                        milliseconds: 230,
+                                      ),
+                                      tween: Tween(begin: 1.35, end: 1),
+                                      curve: Curves.easeOutBack,
+                                      builder: (_, scale, child) =>
+                                          Transform.scale(
+                                            scale: scale,
+                                            child: child,
+                                          ),
+                                      child: CardQuantityBadge(
+                                        count: landed(i),
+                                        selected: rankGroups[i].selected.length,
+                                      ),
                                     ),
                                   ),
                               if (active >= 0) controls(active),
@@ -843,6 +917,16 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                         ),
                       ),
               ),
+
+              for (final index in _collection.airborne)
+                _incomingFlight(
+                  index,
+                  rankGroups,
+                  lowerLayout,
+                  viewportWidth,
+                  lowerCardWidth,
+                  lowerZoneTop,
+                ),
 
               // Active flight layer spanning both fans
               for (final flight in _flights.values)
@@ -922,7 +1006,46 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     );
   }
 
+  Widget _incomingFlight(
+    int index,
+    List<RankStackGroup> groups,
+    FanLayout layout,
+    double width,
+    double cardWidth,
+    double zoneTop,
+  ) {
+    final card = _incoming[index];
+    final target = layout.slots[groups.indexWhere((g) => g.rank == card.rank)];
+    final t = _collection.progress(index);
+    final left = target.left - layout.offset;
+    final x = left.clamp(0.0, width - cardWidth);
+    final point = CollectionMotion.point(
+      Offset((width - cardWidth) / 2, 0),
+      Offset(x, zoneTop + target.top),
+      t,
+    );
+    return Positioned(
+      key: ValueKey('incoming_${card.cardId}'),
+      left: point.dx,
+      top: point.dy,
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: left == x ? 1 : 1 - t * t,
+          child: Transform.rotate(
+            angle: target.angle * t + (1 - t) * 0.18,
+            child: PlayingCardWidget(
+              card: card,
+              width: cardWidth,
+              isSelected: false,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildLowerStackCard({
+    required bool waiting,
     required RankStackGroup group,
     required FanSlot slot,
     required double lowerCardWidth,
@@ -942,15 +1065,22 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         child: Transform.scale(
           scale: slot.scale,
           child: Opacity(
-            opacity: group.unselectedCards.isEmpty ? 0.35 : 1,
-            child: PlayingCardWidget(
-              card: group.representative,
-              width: lowerCardWidth,
-              isSelected: false,
-              liftOnSelect: false,
-              minimalHighlight: true,
-              onTap: onTap,
-              onLongPress: onLongPress,
+            opacity: waiting
+                ? 0
+                : group.unselectedCards.isEmpty
+                ? 0.35
+                : 1,
+            child: IgnorePointer(
+              ignoring: waiting,
+              child: PlayingCardWidget(
+                card: group.representative,
+                width: lowerCardWidth,
+                isSelected: false,
+                liftOnSelect: false,
+                minimalHighlight: true,
+                onTap: onTap,
+                onLongPress: onLongPress,
+              ),
             ),
           ),
         ),
