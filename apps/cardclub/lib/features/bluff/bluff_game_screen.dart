@@ -100,28 +100,35 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
       );
     }
 
-    return _buildScaffold(
-      mode: HostingMode.mode1HostPlays,
-      publicView: publicView,
-      playerView: botState.humanView,
-      gameLog: botState.gameLog,
-      playerNames: const <String, String>{},
-      connected: true,
-      errorMessage: botState.errorMessage,
-      onClearError: botRunner.clearError,
-      onReconnect: () {},
-      onLeaveOrNewGame: () {
-        botRunner.stopMatch();
-        Navigator.of(context).popUntil((route) => route.isFirst);
+    return PopScope(
+      onPopInvokedWithResult: (popped, _) {
+        if (popped && botState.hasGame) botRunner.stopMatch();
       },
-      onPlay: (_, cardIds, declaredRank) {
-        botRunner.humanPlay(cardIds, declaredRank);
-      },
-      onPass: (_) => botRunner.humanPass(),
-      onChallenge: (_) => botRunner.humanChallenge(),
-      devSeatHeader: kDebugMode
-          ? _buildBotFastTestBar(botState, botRunner)
-          : null,
+      child: _buildScaffold(
+        mode: botState.spectator
+            ? HostingMode.mode2DedicatedTable
+            : HostingMode.mode1HostPlays,
+        publicView: publicView,
+        playerView: botState.humanView,
+        gameLog: botState.gameLog,
+        playerNames: const <String, String>{},
+        connected: true,
+        errorMessage: botState.errorMessage,
+        onClearError: botRunner.clearError,
+        onReconnect: () {},
+        onLeaveOrNewGame: () {
+          botRunner.stopMatch();
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        },
+        onPlay: (_, cardIds, declaredRank) {
+          botRunner.humanPlay(cardIds, declaredRank);
+        },
+        onPass: (_) => botRunner.humanPass(),
+        onChallenge: (_) => botRunner.humanChallenge(),
+        devSeatHeader: kDebugMode || botState.spectator
+            ? _buildBotFastTestBar(botState, botRunner)
+            : null,
+      ),
     );
   }
 
@@ -345,6 +352,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
       view: publicView,
       foreground: _foreground,
       bots: widget.isBotMode,
+      spectator: widget.isBotMode && mode == HostingMode.mode2DedicatedTable,
       fast:
           widget.isBotMode &&
           ref.watch(botMatchProvider).speed == BotSpeed.fast,

@@ -29,6 +29,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
   BotDifficulty _difficulty = BotDifficulty.normal;
   bool _showTestPanel = false;
   bool _startPaused = false;
+  bool _spectator = false;
   final TextEditingController _seedController = TextEditingController();
 
   @override
@@ -38,7 +39,10 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
   }
 
   void _startMatch() {
-    final players = BotMatchRunner.buildPlayerNames(_playerCount);
+    final players = BotMatchRunner.buildPlayerNames(
+      _playerCount,
+      spectator: _spectator,
+    );
     final totalCards = _deckCount * 52;
     if (totalCards < players.length) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -70,7 +74,8 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
           speed: _speed,
           difficulty: _difficulty,
           seed: seed,
-          startPaused: kDebugMode && _startPaused,
+          spectator: _spectator,
+          startPaused: (kDebugMode || _spectator) && _startPaused,
         );
 
     unawaited(
@@ -95,7 +100,10 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final roster = BotMatchRunner.buildPlayerNames(_playerCount);
+    final roster = BotMatchRunner.buildPlayerNames(
+      _playerCount,
+      spectator: _spectator,
+    );
     final maxFixed = ((_deckCount * 52) ~/ roster.length).clamp(1, 52);
     if (_cardsPerPlayer > maxFixed) {
       _cardsPerPlayer = maxFixed;
@@ -115,6 +123,23 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Spectator Mode',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  subtitle: const Text(
+                    'Watch bots play on the Master Table',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                  value: _spectator,
+                  activeThumbColor: kCardClubGreen,
+                  onChanged: (v) => setState(() {
+                    _spectator = v;
+                    _startPaused = false;
+                  }),
+                ),
                 _stepperRow(
                   label: 'Players',
                   value: '$_playerCount',
@@ -161,7 +186,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
                               if (name != 'You')
                                 Text(
                                   BotPersonality.forSeat(
-                                    roster.indexOf(name) - 1,
+                                    roster.indexOf(name) - (_spectator ? 0 : 1),
                                   ).label,
                                   style: const TextStyle(
                                     color: kCardClubGreen,
@@ -306,7 +331,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
               ],
             ),
           ),
-          if (kDebugMode) ...<Widget>[
+          if (kDebugMode || _spectator) ...<Widget>[
             const SizedBox(height: 10),
             _sectionCard(
               child: Column(
@@ -318,10 +343,12 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Fast Test Mode (Dev Only)',
-                            style: TextStyle(
+                            _spectator
+                                ? 'Replay seed and start options'
+                                : 'Fast Test Mode (Dev Only)',
+                            style: const TextStyle(
                               color: Colors.amberAccent,
                               fontWeight: FontWeight.w700,
                               fontSize: 13,
@@ -365,36 +392,52 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
                       activeThumbColor: kCardClubGreen,
                       onChanged: (v) => setState(() => _startPaused = v),
                     ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Quick Debug Scenarios:',
-                      style: TextStyle(color: Colors.white60, fontSize: 12),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: <Widget>[
-                        _scenarioBtn(
-                          'Bluff Challenge',
-                          BotDebugScenario.bluffChallenge,
-                        ),
-                        _scenarioBtn(
-                          'Truthful Challenge',
-                          BotDebugScenario.truthfulChallenge,
-                        ),
-                        _scenarioBtn('Large Pile', BotDebugScenario.largePile),
-                        _scenarioBtn(
-                          'All Pass',
-                          BotDebugScenario.consecutivePasses,
-                        ),
-                        _scenarioBtn(
-                          'Final-Card Window',
-                          BotDebugScenario.finalCardWindow,
-                        ),
-                        _scenarioBtn('Winner', BotDebugScenario.winnerDeclared),
-                      ],
-                    ),
+                    if (kDebugMode && !_spectator) ...[
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Quick Debug Scenarios:',
+                        style: TextStyle(color: Colors.white60, fontSize: 12),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: <Widget>[
+                          _scenarioBtn(
+                            'Bluff Challenge',
+                            BotDebugScenario.bluffChallenge,
+                          ),
+                          _scenarioBtn(
+                            'Truthful Challenge',
+                            BotDebugScenario.truthfulChallenge,
+                          ),
+                          _scenarioBtn(
+                            'Large Pile',
+                            BotDebugScenario.largePile,
+                          ),
+                          _scenarioBtn(
+                            'All Pass',
+                            BotDebugScenario.consecutivePasses,
+                          ),
+                          _scenarioBtn(
+                            'Final-Card Window',
+                            BotDebugScenario.finalCardWindow,
+                          ),
+                          _scenarioBtn(
+                            'Winner',
+                            BotDebugScenario.winnerDeclared,
+                          ),
+                          _scenarioBtn(
+                            'All 13 ranks',
+                            BotDebugScenario.allRanks,
+                          ),
+                          _scenarioBtn(
+                            'Collect 30 cards',
+                            BotDebugScenario.collectThirty,
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ],
               ),
@@ -408,9 +451,9 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
               foregroundColor: Colors.black,
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            child: const Text(
-              'Start Game',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+            child: Text(
+              _spectator ? 'Watch Game' : 'Start Game',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
             ),
           ),
         ],
@@ -431,7 +474,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
   }
 
   Widget _sectionCard({required Widget child}) {
-    return Container(
+    return Ink(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFF101010),

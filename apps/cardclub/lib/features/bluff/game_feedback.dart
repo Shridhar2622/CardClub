@@ -13,11 +13,13 @@ class GameFeedback extends StatefulWidget {
     required this.view,
     required this.foreground,
     required this.bots,
+    this.spectator = false,
     required this.fast,
     required this.child,
   });
   final BluffPublicView view;
   final bool foreground, bots, fast;
+  final bool spectator;
   final Widget child;
 
   static void select(BuildContext context) {
@@ -122,8 +124,9 @@ class _FeedbackState extends State<GameFeedback> {
   void _react(String? id, {bool passed = false, bool? caught}) {
     if (!_canReact || id == null) return;
     final seat = widget.view.playerIds.indexOf(id);
-    if (seat <= 0) return;
-    final profile = BotPersonality.forSeat(seat - 1);
+    final index = seat - (widget.spectator ? 0 : 1);
+    if (index < 0) return;
+    final profile = BotPersonality.forSeat(index);
     final (play, pass) = switch (profile) {
       BotPersonality.trickster => ('Care to call it?', 'I’ll let that slide.'),
       BotPersonality.detective => ('Check my math.', 'I’m keeping count.'),

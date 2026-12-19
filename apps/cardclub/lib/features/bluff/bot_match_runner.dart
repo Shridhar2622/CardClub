@@ -29,6 +29,8 @@ enum BotDebugScenario {
   consecutivePasses,
   finalCardWindow,
   winnerDeclared,
+  allRanks,
+  collectThirty,
 }
 
 /// Immutable state exposed by [BotMatchRunner].
@@ -66,7 +68,8 @@ class BotMatchState {
   final BluffConfig? _lastConfig;
 
   /// Human player's seat ID.
-  final String humanPlayerId;
+  final String? humanPlayerId;
+  bool get spectator => humanPlayerId == null;
 
   /// Current bot turn speed.
   final BotSpeed speed;
@@ -96,12 +99,13 @@ class BotMatchState {
   BluffPublicView? get publicView => _engineState?.publicView();
 
   /// Human player's private projection (`viewFor(humanPlayerId)`).
-  BluffPlayerView? get humanView => _engineState?.viewFor(humanPlayerId);
+  BluffPlayerView? get humanView =>
+      spectator ? null : _engineState?.viewFor(humanPlayerId!);
 
   /// Whether it is currently the human player's turn to act.
   bool get isHumanTurn {
     final s = _engineState;
-    if (s == null || s.winnerPlayerId != null) return false;
+    if (spectator || s == null || s.winnerPlayerId != null) return false;
     return s.isOpeningPlay || s.currentTurnPlayerId == humanPlayerId;
   }
 
@@ -155,16 +159,20 @@ class BotMatchRunner extends Notifier<BotMatchState> {
   BotDifficulty _difficulty = BotDifficulty.normal;
   final _history = <String, double>{};
   int _turn = 0;
+  BotDebugScenario? _scenario;
   Timer? _botTimer;
   int _generation = 0;
   late Random _botRandom;
 
   /// Builds player IDs (`You`, `Bot Alex`, ...) for [totalPlayers] (`>= 2`).
-  static List<String> buildPlayerNames(int totalPlayers) {
+  static List<String> buildPlayerNames(
+    int totalPlayers, {
+    bool spectator = false,
+  }) {
     final count = totalPlayers < 2 ? 2 : totalPlayers;
     return List<String>.generate(count, (i) {
-      if (i == 0) return 'You';
-      final botIndex = i - 1;
+      if (!spectator && i == 0) return 'You';
+      final botIndex = spectator ? i : i - 1;
       if (botIndex < _defaultBotNames.length) {
         return _defaultBotNames[botIndex];
       }
@@ -191,10 +199,12 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     required BotSpeed speed,
     required int seed,
     BotDifficulty difficulty = BotDifficulty.normal,
+    bool spectator = false,
     bool startPaused = false,
   }) {
     _cancelTimerAndBumpGeneration();
     _botRandom = Random(seed);
+    _scenario = null;
     _difficulty = difficulty;
     _history.clear();
     _turn = 0;
@@ -202,19 +212,26 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     state = BotMatchState._withEngine(
       engineState,
       lastConfig: config,
-      humanPlayerId: config.playerIds.first,
+      humanPlayerId: spectator ? null : config.playerIds.first,
       speed: speed,
       seed: seed,
       deckCount: config.deckCount,
       paused: startPaused,
       animationBusy: false,
-      gameLog: const <String>['Bot match started — you may lead first'],
+      gameLog: spectator
+          ? const ['Spectating • all seats controlled by bots']
+          : const ['Bot match started — you may lead first'],
     );
     _scheduleNextBotIfNeeded();
   }
 
   /// Restarts the current match using the exact same initial [seed] & config.
   void restartSameSeed() {
+    final scenario = _scenario;
+    if (scenario != null && state.hasGame) {
+      loadDebugScenario(scenario);
+      return;
+    }
     final cfg = state._lastConfig;
     if (cfg == null) return;
     startMatch(
@@ -222,6 +239,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
       speed: state.speed,
       seed: state.seed,
       difficulty: _difficulty,
+      spectator: state.spectator,
       startPaused: state.paused,
     );
   }
@@ -268,6 +286,9 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
   /// Manually advances exactly one bot turn (for Fast Test Mode stepping).
   void stepOneBotTurn() {
+    if (state.isHumanTurn || !state.hasGame) return;
+    if (state.animationBusy || state.publicView?.winnerPlayerId != null) return;
+    if (!state.paused) pause();
     _botTimer?.cancel();
     _botTimer = null;
     _executeBotTurn(expectedGeneration: _generation, ignorePause: true);
@@ -275,9 +296,10 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
   /// Human player dispatches Play.
   void humanPlay(List<String> cardIds, Rank? declaredRank) {
+    if (state.spectator) return;
     _applyAndAdvance(
       PlayCardsAction(
-        playerId: state.humanPlayerId,
+        playerId: state.humanPlayerId!,
         cardIds: cardIds,
         declaredRank: declaredRank,
       ),
@@ -286,12 +308,14 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
   /// Human player dispatches Pass.
   void humanPass() {
-    _applyAndAdvance(PassAction(playerId: state.humanPlayerId));
+    if (state.spectator) return;
+    _applyAndAdvance(PassAction(playerId: state.humanPlayerId!));
   }
 
   /// Human player dispatches Challenge.
   void humanChallenge() {
-    _applyAndAdvance(ChallengeAction(playerId: state.humanPlayerId));
+    if (state.spectator) return;
+    _applyAndAdvance(ChallengeAction(playerId: state.humanPlayerId!));
   }
 
   /// Clears displayed error message.
@@ -301,6 +325,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
   /// Loads a deterministic [BotDebugScenario] using valid [BluffEngine] states.
   void loadDebugScenario(BotDebugScenario scenario) {
+    _scenario = scenario;
     _cancelTimerAndBumpGeneration();
     _botRandom = Random(777);
     _difficulty = BotDifficulty.normal;
@@ -339,6 +364,44 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
     final log = <String>[];
     switch (scenario) {
+      case BotDebugScenario.allRanks:
+      case BotDebugScenario.collectThirty:
+        final deck = [
+          for (final suit in Suit.values)
+            for (final rank in Rank.values)
+              c('${suit.name}_${rank.name}', suit, rank),
+        ];
+        s = BluffEngine.fromHands(
+          playerIds: const ['You', 'Bot Alex', 'Bot Sam'],
+          direction: TurnDirection.clockwise,
+          hands: {
+            'You': deck.take(13).toList(),
+            'Bot Alex': deck.sublist(13, 43),
+            'Bot Sam': deck.sublist(43),
+          },
+        );
+        if (scenario == BotDebugScenario.allRanks) {
+          log.add('All ranks • test scrolling and hiding your hand');
+        } else {
+          // Only the last play is challenged. Make it a truthful singleton.
+          s = BluffEngine.apply(
+            s,
+            PlayCardsAction(
+              playerId: 'Bot Alex',
+              cardIds: deck.sublist(13, 42).map((c) => c.cardId).toList(),
+              declaredRank: deck[44].rank,
+            ),
+          ).state;
+          s = BluffEngine.apply(
+            s,
+            PlayCardsAction(
+              playerId: 'Bot Sam',
+              cardIds: [deck[44].cardId],
+              declaredRank: deck[44].rank,
+            ),
+          ).state;
+          log.add('Challenge to collect 30 cards and test grouped highlights');
+        }
       case BotDebugScenario.bluffChallenge:
         // Bot Alex bluffs 2 as Ace; You can Challenge on your turn!
         s = BluffEngine.apply(
@@ -494,6 +557,10 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     }
   }
 
+  String? _actor(BluffState current) => current.isOpeningPlay && state.spectator
+      ? current.playerIds.first
+      : current.currentTurnPlayerId;
+
   void _scheduleNextBotIfNeeded() {
     final current = state._engineState;
     if (current == null ||
@@ -503,7 +570,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
       return;
     }
 
-    final actor = current.currentTurnPlayerId;
+    final actor = _actor(current);
     if (actor == null || actor == state.humanPlayerId) {
       return;
     }
@@ -531,14 +598,14 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     if (current == null || current.winnerPlayerId != null) return;
     if (!ignorePause && (state.paused || state.animationBusy)) return;
 
-    final actor = current.currentTurnPlayerId;
+    final actor = _actor(current);
     if (actor == null || actor == state.humanPlayerId) return;
 
     // Bot sees ONLY its own BluffPlayerView (never BluffState or other hands).
     final botView = current.viewFor(actor);
     final strategy = BalancedBluffBot(
       personality: BotPersonality.forSeat(
-        botView.publicView.playerIds.indexOf(actor) - 1,
+        botView.publicView.playerIds.indexOf(actor) - (state.spectator ? 0 : 1),
       ),
       difficulty: _difficulty,
     );

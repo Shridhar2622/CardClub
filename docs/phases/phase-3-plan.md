@@ -94,7 +94,7 @@ Build the minimal, pure-black (`#000000`) **Bluff** game UI in `apps/cardclub` i
 - [x] 3C.9 Master Table redesign
 - [x] 3C.10 Challenge and gameplay animations
 - [x] 3C.11 Sound, haptics and reactions
-- [ ] 3C.12 Spectator mode and testing tools
+- [x] 3C.12 Spectator mode and testing tools
 - [ ] 3C.13 Post-game statistics
 
 Verify and report each unit before proceeding. Keep Android multiplayer sign-off separate.

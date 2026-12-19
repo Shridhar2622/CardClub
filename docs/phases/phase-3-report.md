@@ -96,6 +96,12 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.12 — Spectator mode and testing tools
+
+Play with Bots now offers Spectator Mode. All seats are bots. The Master Table receives only public information. Spectators can pause, step, resume, change speed and restart the seed. Debug scenarios now include all 13 ranks and a 30-card collection.
+
+Both analyzers passed with fatal infos. All 34 Flutter and 52 Dart tests passed. A seven-bot replay produced the same action log across speeds. Verify control reach and long matches on Android.
+
 ## 3C.11 — Game feedback
 
 Added five original offline WAV effects, Android SoundPool playback, haptic cues and animated bot remarks based on public events. Game feedback settings persist independently on Android. Fast mode suppresses game sounds and dialogue.

@@ -1,6 +1,8 @@
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/bot_match_runner.dart';
 import 'package:cardclub/features/lobby/bot_setup_screen.dart';
+import 'package:cardclub/features/hand_view/hand_view.dart';
+import 'package:cardclub/features/table_view/master_table_view.dart';
 import 'package:cardclub/main.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,96 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
 void main() {
+  test(
+    'spectator replay is deterministic, public only and ignores human input',
+    () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final runner = container.read(botMatchProvider.notifier);
+      BotMatchState read() => container.read(botMatchProvider);
+      final names = BotMatchRunner.buildPlayerNames(7, spectator: true);
+      expect(names, isNot(contains('You')));
+      runner.startMatch(
+        config: BluffConfig(playerIds: names, deckCount: 1),
+        seed: 321,
+        speed: BotSpeed.fast,
+        spectator: true,
+        startPaused: true,
+        difficulty: BotDifficulty.hard,
+      );
+      List<String> run() {
+        final log = <String>[];
+        while (read().publicView!.winnerPlayerId == null && log.length < 1500) {
+          expect(read().humanView, isNull);
+          expect(read().isHumanTurn, isFalse);
+          final previous = read();
+          runner.humanPass();
+          runner.humanPlay(['fake'], Rank.king);
+          runner.humanChallenge();
+          expect(read(), same(previous));
+          runner.stepOneBotTurn();
+          expect(read().errorMessage, isNull);
+          log.add(read().gameLog.first);
+        }
+        expect(read().publicView!.winnerPlayerId, isNotNull);
+        return log;
+      }
+
+      final first = run();
+      runner.setSpeed(BotSpeed.normal);
+      runner.restartSameSeed();
+      expect(run(), first);
+    },
+  );
+
+  testWidgets(
+    'spectator controls start, pause, step, resume and restart with no hand',
+    (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(child: MaterialApp(home: BotSetupScreen())),
+      );
+      await tester.tap(find.text('Spectator Mode'));
+      await tester.pumpAndSettle();
+      expect(find.text('You'), findsNothing);
+      await tester.ensureVisible(find.text('Fast'));
+      await tester.tap(find.text('Fast'));
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.text('Watch Game'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Watch Game'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.byType(MasterTableView), findsOneWidget);
+      expect(find.byType(HandView), findsNothing);
+      expect(find.byTooltip('Hide hand'), findsNothing);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(BluffGameScreen)),
+        listen: false,
+      );
+      BotMatchState read() => container.read(botMatchProvider);
+      expect(read().publicView!.isOpeningPlay, isFalse);
+      await tester.tap(find.text('Pause'));
+      await tester.pump();
+      final paused = read();
+      await tester.pump(const Duration(seconds: 1));
+      expect(read(), same(paused));
+      await tester.tap(find.text('Step Bot'));
+      await tester.pump();
+      expect(read(), isNot(same(paused)));
+      expect(read().paused, isTrue);
+      await tester.tap(find.text('Restart Seed'));
+      await tester.pump();
+      expect(read().publicView!.isOpeningPlay, isTrue);
+      await tester.tap(find.text('Resume'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(read().publicView!.isOpeningPlay, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   group('BotMatchRunner unit tests', () {
     test(
       '2-player bot match runs human action and scheduled bot turn',
@@ -195,7 +287,7 @@ void main() {
     );
 
     test(
-      'all 6 BotDebugScenarios load cleanly and winnerDeclared stops bots',
+      'debug scenarios load cleanly and winnerDeclared stops bots',
       () async {
         final container = ProviderContainer();
         addTearDown(() {
@@ -221,6 +313,21 @@ void main() {
           );
         }
 
+        runner.loadDebugScenario(BotDebugScenario.allRanks);
+        expect(
+          container
+              .read(botMatchProvider)
+              .humanView!
+              .hand
+              .map((c) => c.rank)
+              .toSet()
+              .length,
+          13,
+        );
+        runner.loadDebugScenario(BotDebugScenario.collectThirty);
+        expect(container.read(botMatchProvider).publicView!.pileCount, 30);
+        runner.humanChallenge();
+        expect(container.read(botMatchProvider).humanView!.hand.length, 43);
         // After winnerDeclared, waiting past bot delay must not mutate state.
         runner.loadDebugScenario(BotDebugScenario.winnerDeclared);
         final winnerState = container.read(botMatchProvider);
