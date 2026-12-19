@@ -214,7 +214,6 @@ class BluffState {
     List<PlayingCard> pile = const <PlayingCard>[],
     this.lastPlay,
     this.declaredRank,
-    this.requiredCardCount,
     this.currentTurnPlayerId,
     this.isOpeningPlay = true,
     this.firstPasserId,
@@ -252,9 +251,6 @@ class BluffState {
 
   /// Active declared rank for the current pile.
   final Rank? declaredRank;
-
-  /// Required card count per play for the current pile.
-  final int? requiredCardCount;
 
   /// Active turn player (`null` during opening play or after game win).
   final String? currentTurnPlayerId;
@@ -300,7 +296,7 @@ class BluffState {
       isOpeningPlay: isOpeningPlay,
       pileCount: pile.length,
       declaredRank: declaredRank,
-      requiredCardCount: requiredCardCount,
+      requiredCardCount: null,
       lastPlayedByPlayerId: lastPlay?.playerId,
       lastPlayCount: lastPlay?.cards.length ?? 0,
       firstPasserId: firstPasserId,

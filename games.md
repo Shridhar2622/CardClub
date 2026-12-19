@@ -17,7 +17,7 @@
 ## 3. Player Actions
 When it is a player's turn, they have three options:
 
-1. **Play:** Play exactly the same number of cards as the previous play and declare the same rank. The cards may be truthful or a bluff.
+1. **Play:** Play any number of cards from one to your entire hand. Keep the declared rank for the current pile. The cards may be truthful or a bluff.
 2. **Challenge:** Challenge the most recent unchallenged play.
 3. **Pass:** Skip the turn without playing or collecting cards.
 
@@ -51,7 +51,7 @@ After resolution, the accumulated pile is cleared.
 
 ## 7. Important Rules
 - Every play in the same accumulated pile must use the same declared rank.
-- Every subsequent play must contain exactly the same number of cards as the previous play.
+- Each player chooses their own quantity. Even a claim exceeding the available copies of a rank is legal and can be challenged.
 - Players may play truthfully or bluff.
 - Played cards remain hidden from other players.
 - Only the challenger sees the revealed cards during a challenge.

@@ -58,7 +58,7 @@ void main() {
 
       expect(state.isOpeningPlay, isFalse);
       expect(state.declaredRank, equals(Rank.queen));
-      expect(state.requiredCardCount, equals(1));
+      expect(state.publicView().requiredCardCount, isNull);
       expect(state.currentTurnPlayerId, equals('D'));
     });
 
@@ -90,7 +90,36 @@ void main() {
   });
 
   group('Play validation', () {
-    test('rejects out-of-turn play, wrong card count, and wrong rank', () {
+    test('larger mixed reply reveals only the reply and collects the full pile',
+        () {
+      var s = BluffEngine.apply(
+          _fourPlayerState(),
+          const PlayCardsAction(
+            playerId: 'A',
+            cardIds: ['a1'],
+            declaredRank: Rank.ace,
+          )).state;
+      s = BluffEngine.apply(
+          s,
+          const PlayCardsAction(
+            playerId: 'B',
+            cardIds: ['b1', 'b2'],
+            declaredRank: Rank.ace,
+          )).state;
+      expect(s.publicView().lastPlayCount, 2);
+      s = BluffEngine.apply(s, const ChallengeAction(playerId: 'C')).state;
+      expect(
+          s
+              .viewFor('C')
+              .lastChallengeReveal!
+              .revealedCards
+              .map((c) => c.cardId),
+          ['b1', 'b2']);
+      expect(s.viewFor('D').lastChallengeReveal, isNull);
+      expect(s.viewFor('B').hand.length, 4);
+    });
+
+    test('rejects out-of-turn play, empty play, and wrong rank', () {
       var state = _fourPlayerState();
       state = BluffEngine.apply(
         state,
@@ -114,13 +143,13 @@ void main() {
         throwsA(isA<BluffInvalidActionException>()),
       );
 
-      // Wrong card count (1 instead of 2)
+      // Empty selection
       expect(
         () => BluffEngine.apply(
           state,
           const PlayCardsAction(
             playerId: 'B',
-            cardIds: <String>['b1'],
+            cardIds: <String>[],
             declaredRank: Rank.ace,
           ),
         ),
@@ -141,8 +170,7 @@ void main() {
       );
     });
 
-    test(
-        'player with fewer cards than requiredCardCount can only pass or challenge',
+    test('a player can respond with fewer cards including their entire hand',
         () {
       var state = _fourPlayerState(
         customHands: <String, List<PlayingCard>>{
@@ -174,18 +202,15 @@ void main() {
         ),
       ).state;
 
-      // B has only 1 card, cannot play partial count
-      expect(
-        () => BluffEngine.apply(
+      final reply = BluffEngine.apply(
           state,
           const PlayCardsAction(
             playerId: 'B',
             cardIds: <String>['b1'],
             declaredRank: Rank.ace,
-          ),
-        ),
-        throwsA(isA<BluffInvalidActionException>()),
-      );
+          )).state;
+      expect(reply.publicView().lastPlayCount, 1);
+      expect(reply.pendingWinnerPlayerId, 'B');
 
       // B can pass
       state = BluffEngine.apply(state, const PassAction(playerId: 'B')).state;
@@ -235,7 +260,7 @@ void main() {
       expect(state.firstPasserId, isNull);
       expect(state.consecutivePasses, equals(0));
       expect(state.declaredRank, isNull);
-      expect(state.requiredCardCount, isNull);
+      expect(state.publicView().requiredCardCount, isNull);
       expect(state.currentTurnPlayerId, equals('B'));
       expect(result.events.whereType<PileDiscardedEvent>().length, equals(1));
     });

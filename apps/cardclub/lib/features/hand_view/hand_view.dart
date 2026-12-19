@@ -75,13 +75,11 @@ class _HandViewState extends State<HandView> {
       }
     }
 
-    final requiredCount = pub.requiredCardCount;
     final canPlay =
         isMyTurn &&
         pub.pendingWinnerPlayerId == null &&
         _selectedCardIds.isNotEmpty &&
-        effectiveRank != null &&
-        (requiredCount == null || _selectedCardIds.length == requiredCount);
+        effectiveRank != null;
 
     final canPass = isMyTurn && isActivePile;
     final canChallenge =
@@ -113,7 +111,6 @@ class _HandViewState extends State<HandView> {
             const SizedBox(height: 10),
             _buildSelectionStatusBar(
               selectedCount: _selectedCardIds.length,
-              requiredCount: requiredCount,
               effectiveRank: effectiveRank,
             ),
             const SizedBox(height: 10),
@@ -302,12 +299,9 @@ class _HandViewState extends State<HandView> {
 
   Widget _buildSelectionStatusBar({
     required int selectedCount,
-    required int? requiredCount,
     required Rank? effectiveRank,
   }) {
-    final countText = requiredCount == null
-        ? 'Selected: $selectedCount'
-        : 'Selected: $selectedCount / $requiredCount';
+    final countText = 'Selected: $selectedCount';
     final rankText = effectiveRank == null
         ? 'Declaring: -'
         : 'Declaring: ${rankShortLabel(effectiveRank)}';

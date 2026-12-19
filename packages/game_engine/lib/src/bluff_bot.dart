@@ -56,13 +56,12 @@ class BalancedBluffBot implements BluffBotStrategy {
     }
 
     // 2. Empty pile / opening play: must play at least 1 card and declare a rank.
-    if (pub.pileCount == 0 || pub.requiredCardCount == null) {
+    if (pub.pileCount == 0 || pub.declaredRank == null) {
       return _decideFreshPlay(hand, myId, random);
     }
 
     // 3. Active pile: evaluate Challenge first (only if someone else played last).
     final declared = pub.declaredRank!;
-    final requiredCount = pub.requiredCardCount!;
     final canChallenge =
         pub.lastPlayedByPlayerId != null && pub.lastPlayedByPlayerId != myId;
 
@@ -80,28 +79,26 @@ class BalancedBluffBot implements BluffBotStrategy {
       }
     }
 
-    // 4. Insufficient cards to match requiredCount -> Pass.
-    if (hand.length < requiredCount) {
-      return PassAction(playerId: myId);
-    }
-
-    // 5. Truthful play if bot holds enough cards of declaredRank.
+    // Respond with matching cards regardless of the previous quantity.
     final matching = hand.where((c) => c.rank == declared).toList();
-    if (matching.length >= requiredCount) {
+    if (matching.isNotEmpty) {
       return PlayCardsAction(
         playerId: myId,
-        cardIds: matching.take(requiredCount).map((c) => c.cardId).toList(),
+        cardIds: matching.map((c) => c.cardId).toList(),
         declaredRank: declared,
       );
     }
 
-    // 6. Strategic bluff (more willing when hand is small or 1-card play).
-    final bluffChance = hand.length <= requiredCount + 1 ? 0.45 : 0.25;
+    // Bluff more often with a small hand.
+    final bluffChance = hand.length <= 2 ? 0.45 : 0.25;
     if (random.nextDouble() < bluffChance) {
       final shuffled = List<PlayingCard>.of(hand)..shuffle(random);
       return PlayCardsAction(
         playerId: myId,
-        cardIds: shuffled.take(requiredCount).map((c) => c.cardId).toList(),
+        cardIds: shuffled
+            .take(1 + random.nextInt(hand.length))
+            .map((c) => c.cardId)
+            .toList(),
         declaredRank: declared,
       );
     }

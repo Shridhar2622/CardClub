@@ -162,9 +162,8 @@ void main() {
               declaredRank: card.rank,
             ),
           ).state;
-        } else if (hand.length >= state.requiredCardCount! &&
-            rng.nextInt(3) != 0) {
-          final count = state.requiredCardCount!;
+        } else if (hand.isNotEmpty && rng.nextInt(3) != 0) {
+          final count = 1 + rng.nextInt(hand.length);
           final toPlay = hand.take(count).map((c) => c.cardId).toList();
           state = BluffEngine.apply(
             state,

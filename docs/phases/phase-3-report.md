@@ -95,3 +95,11 @@ All checks were run after the final code edit:
 2. Tap **Play with Bots** → test decrementing players to `2`, incrementing past `6`, toggling `Normal`/`Fast`, and tapping **Start Game**.
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
+
+## 3C.1 — Flexible card quantities
+
+Only the declared rank stays locked. The engine accepts any nonempty set of distinct owned cards during a legal play turn. The hand and bots follow the same rule. Protocol v1 keeps requiredCardCount as null. The actual latest play count remains public.
+
+Dart and Flutter analysis passed with fatal infos. All 50 Dart and 24 Flutter tests passed. Coverage includes smaller and larger replies, a final-card reply, private challenge reveal and whole-pile collection.
+
+Manual check pending on Android. Open with two 3s, reply with one, then three, challenge and verify only the challenger sees the last three and the loser receives six. Phase 3 remains open.

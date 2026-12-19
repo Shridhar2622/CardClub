@@ -80,3 +80,21 @@ Build the minimal, pure-black (`#000000`) **Bluff** game UI in `apps/cardclub` i
 - [x] Dev-only local seat switcher is clearly isolated for testing.
 - [x] Controller & widget tests pass; `dart format`, `dart analyze --fatal-infos`, `flutter analyze --fatal-infos`, `flutter test`, and `dart test` all pass.
 - [x] `docs/phases/phase-3-report.md` written and `docs/PHASES.md` updated to `awaiting sign-off`.
+
+## Step C — approved incremental refinements
+
+- [x] 3C.1 Allow any nonempty selection while keeping the rank locked. Cover engine, bots, UI and protocol v1 compatibility.
+- [ ] 3C.2 Circular hand scrolling
+- [ ] 3C.3 Sorted declaration ranks
+- [ ] 3C.4 Floating quantity controls
+- [ ] 3C.5 Sorted collection flights
+- [ ] 3C.6 New card highlights
+- [ ] 3C.7 Privacy mode
+- [ ] 3C.8 Bot strategy and personalities
+- [ ] 3C.9 Master Table redesign
+- [ ] 3C.10 Challenge and gameplay animations
+- [ ] 3C.11 Sound, haptics and reactions
+- [ ] 3C.12 Spectator mode and testing tools
+- [ ] 3C.13 Post-game statistics
+
+Verify and report each unit before proceeding. Keep Android multiplayer sign-off separate.

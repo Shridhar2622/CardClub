@@ -181,3 +181,11 @@ Sent when a `join` or `action` is rejected or malformed.
   }
 }
 ```
+
+## Bluff flexible quantities (Phase 3C.1)
+
+The v1 public view keeps requiredCardCount as a legacy field set to null.
+Only declaredRank is locked on an active pile. lastPlayCount reports the
+actual size of the latest play. The authority accepts any nonempty set of
+distinct owned cards on a legal play turn. A challenge checks only the
+latest play and awards the entire pile to the losing side.

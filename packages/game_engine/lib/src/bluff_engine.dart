@@ -133,7 +133,6 @@ class BluffEngine {
     }
 
     final Rank resolvedRank;
-    final int resolvedCount;
 
     if (state.pile.isEmpty) {
       if (action.declaredRank == null) {
@@ -142,15 +141,8 @@ class BluffEngine {
         );
       }
       resolvedRank = action.declaredRank!;
-      resolvedCount = playedCards.length;
     } else {
-      resolvedCount = state.requiredCardCount!;
       resolvedRank = state.declaredRank!;
-      if (playedCards.length != resolvedCount) {
-        throw BluffInvalidActionException(
-          'Must play exactly $resolvedCount card(s), got ${playedCards.length}.',
-        );
-      }
       if (action.declaredRank != null && action.declaredRank != resolvedRank) {
         throw BluffInvalidActionException(
           'Must declare ${resolvedRank.name}, not ${action.declaredRank!.name}.',
@@ -186,7 +178,6 @@ class BluffEngine {
         declaredRank: resolvedRank,
       ),
       declaredRank: resolvedRank,
-      requiredCardCount: resolvedCount,
       currentTurnPlayerId: nextTurn,
       isOpeningPlay: false,
       firstPasserId: null,
@@ -249,7 +240,6 @@ class BluffEngine {
         pile: state.pile,
         lastPlay: state.lastPlay,
         declaredRank: state.declaredRank,
-        requiredCardCount: state.requiredCardCount,
         currentTurnPlayerId: nextTurn,
         isOpeningPlay: false,
         firstPasserId: state.firstPasserId,
@@ -284,7 +274,6 @@ class BluffEngine {
         pile: const <PlayingCard>[],
         lastPlay: null,
         declaredRank: null,
-        requiredCardCount: null,
         currentTurnPlayerId: firstPasser,
         isOpeningPlay: false,
         firstPasserId: null,
@@ -320,7 +309,6 @@ class BluffEngine {
       pile: state.pile,
       lastPlay: state.lastPlay,
       declaredRank: state.declaredRank,
-      requiredCardCount: state.requiredCardCount,
       currentTurnPlayerId: nextTurn,
       isOpeningPlay: false,
       firstPasserId: firstPasser,
@@ -409,7 +397,6 @@ class BluffEngine {
       pile: const <PlayingCard>[],
       lastPlay: null,
       declaredRank: null,
-      requiredCardCount: null,
       currentTurnPlayerId: truthfulFinalWin ? null : nextTurnId,
       isOpeningPlay: false,
       firstPasserId: null,

@@ -211,7 +211,7 @@ class BluffPublicView {
   /// Declared rank for the current pile (`null` if pile is empty).
   final Rank? declaredRank;
 
-  /// Required number of cards per play in the current pile (`null` if empty).
+  /// Legacy v1 field. Flexible-count authorities send null.
   final int? requiredCardCount;
 
   /// Player who made the most recent play on the current pile.
