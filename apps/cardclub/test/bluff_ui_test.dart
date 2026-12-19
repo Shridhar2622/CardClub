@@ -42,6 +42,59 @@ BluffState _sampleState() {
 
 void main() {
   testWidgets(
+    'privacy hides selections, peeks temporarily and stays hidden on resume',
+    (tester) async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container
+          .read(bluffControllerProvider.notifier)
+          .startFromState(
+            state: _sampleState(),
+            hostingMode: HostingMode.mode1HostPlays,
+          );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: BluffGameScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(PlayingCardWidget).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Hide hand'));
+      await tester.pump();
+      expect(find.byType(PlayingCardWidget), findsNothing);
+      expect(find.text('Selected: 1'), findsNothing);
+      expect(find.text('Pile: 0'), findsOneWidget);
+      await tester.pumpAndSettle();
+      final peek = find.text('Hold to peek');
+      final hold = await tester.startGesture(tester.getCenter(peek));
+      await tester.pumpAndSettle();
+      expect(find.text('Selected: 1'), findsOneWidget);
+      await hold.up();
+      await tester.pump();
+      expect(find.text('Selected: 1'), findsNothing);
+      await tester.tap(find.byTooltip('Show hand'));
+      await tester.pumpAndSettle();
+      expect(find.text('Selected: 1'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(peek, findsOneWidget);
+      expect(find.byType(PlayingCardWidget), findsNothing);
+      final interrupted = await tester.startGesture(tester.getCenter(peek));
+      await tester.pump();
+      expect(find.text('Selected: 1'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayingCardWidget), findsNothing);
+      await interrupted.cancel();
+    },
+  );
+
+  testWidgets(
     'truthful claim merges into the challenger stack only on landing',
     (tester) async {
       var state = BluffEngine.fromHands(
@@ -310,9 +363,15 @@ void main() {
       expect(find.text('Declaring: A'), findsOneWidget);
       expect(picker, findsNothing);
       expect(find.bySemanticsLabel('Rank locked'), findsOneWidget);
+      await tester.ensureVisible(find.text('Challenge'));
       await tester.tap(find.text('Challenge'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Private Reveal'), findsOneWidget);
+      await tester.tap(find.byTooltip('Hide hand'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Private Reveal'), findsNothing);
+      await tester.tap(find.byTooltip('Show hand'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('C'));
       await tester.pumpAndSettle();
@@ -346,6 +405,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Bluff • Master Table'), findsOneWidget);
+    expect(find.byTooltip('Hide hand'), findsNothing);
     expect(find.text('Game Log'), findsOneWidget);
     expect(find.byType(PlayingCardWidget), findsNothing);
   });

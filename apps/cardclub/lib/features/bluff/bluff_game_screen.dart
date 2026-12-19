@@ -5,6 +5,7 @@ import 'package:cardclub/features/bluff/bot_match_runner.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
+import 'package:cardclub/features/hand_view/hand_privacy.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
 import 'package:cardclub/features/table_view/master_table_view.dart';
@@ -36,7 +37,34 @@ class BluffGameScreen extends ConsumerStatefulWidget {
   ConsumerState<BluffGameScreen> createState() => _BluffGameScreenState();
 }
 
-class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
+class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
+    with WidgetsBindingObserver {
+  bool _hidden = false;
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    _hidden = !_foreground;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    setState(() {
+      _foreground = state == AppLifecycleState.resumed;
+      if (!_foreground) _hidden = true;
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   double _mode1TableFraction = 0.38;
   bool _mode1TableCollapsed = false;
   bool _mode1Switchable = false;
@@ -324,6 +352,17 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         actions: <Widget>[
+          if (mode != HostingMode.mode2DedicatedTable && playerView != null)
+            IconButton(
+              tooltip: _hidden ? 'Show hand' : 'Hide hand',
+              icon: Icon(
+                _hidden ? Icons.visibility_off : Icons.visibility,
+                color: _hidden ? kCardClubGreen : Colors.white,
+              ),
+              onPressed: _foreground
+                  ? () => setState(() => _hidden = !_hidden)
+                  : null,
+            ),
           if (mode == HostingMode.mode1HostPlays)
             IconButton(
               tooltip: _mode1Switchable
@@ -854,14 +893,23 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen> {
     required void Function(String) onPass,
     required void Function(String) onChallenge,
   }) {
-    return HandView(
-      playerView: playerView,
-      playerNames: playerNames,
-      onPlay: (cardIds, declaredRank) {
-        onPlay(playerView.playerId, cardIds, declaredRank);
-      },
-      onPass: () => onPass(playerView.playerId),
-      onChallenge: () => onChallenge(playerView.playerId),
+    return HandPrivacy(
+      key: ValueKey(playerView.playerId),
+      hidden: _hidden,
+      foreground: _foreground,
+      myTurn:
+          playerView.publicView.winnerPlayerId == null &&
+          (playerView.publicView.isOpeningPlay ||
+              playerView.publicView.currentTurnPlayerId == playerView.playerId),
+      child: HandView(
+        playerView: playerView,
+        playerNames: playerNames,
+        onPlay: (cardIds, declaredRank) {
+          onPlay(playerView.playerId, cardIds, declaredRank);
+        },
+        onPass: () => onPass(playerView.playerId),
+        onChallenge: () => onChallenge(playerView.playerId),
+      ),
     );
   }
 }

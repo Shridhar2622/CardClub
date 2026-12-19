@@ -96,6 +96,12 @@ All checks were run after the final code edit:
 3. Play a full match against bots, switching between **Table / Card Tabs** and **Half Table / Half Hand**.
 4. Test the `Fast Test Mode (Dev Only)` panel (`Pause`/`Resume`, `Step Bot`, `Restart Seed`, and all 6 debug scenarios).
 
+## 3C.7 — Privacy Mode
+
+The eye toggle covers the private hand immediately and flips six decorative backs into view. Hold to peek temporarily reveals the hand with controls disabled. Inactivity cancels peeking and leaves the hand hidden until manually revealed. The mounted hand retains selections. A hidden player gets a haptic cue on turn arrival.
+
+Both analyzers passed with fatal infos. All 29 Flutter and 50 Dart tests passed, including hidden challenge results, preserved selection and interrupted peeks. Check Android app switching, recent-app previews, haptics and small-screen layouts on hardware. The UI cover does not enforce OS-level screenshot protection.
+
 ## 3C.6 — Received card highlights
 
 The private fan tracks newly collected card IDs and shows a green outline and +N per rank after landing. Tap the badge to acknowledge without selecting. Using a stack also acknowledges it. Remaining marks clear when the local turn passes to another player.
