@@ -88,12 +88,21 @@ void main() {
       await tester.tap(find.byTooltip('Switch to Half Table / Half Hand'));
       await tester.pumpAndSettle();
 
+      final picker = find.byKey(const ValueKey('declarationRanks'));
+      expect(
+        tester
+            .widgetList<Text>(
+              find.descendant(of: picker, matching: find.byType(Text)),
+            )
+            .map((t) => t.data),
+        ['A', '3', 'K'],
+      );
       await tester.tap(find.byType(PlayingCardWidget).first);
       await tester.pump();
       await tester.tap(find.text('A').last);
       await tester.pump();
-      await tester.ensureVisible(find.text('Play'));
-      await tester.tap(find.text('Play'));
+      await tester.ensureVisible(find.text('Play 1'));
+      await tester.tap(find.text('Play 1'));
       await tester.pumpAndSettle();
 
       expect(find.text('Pile: 1'), findsOneWidget);
@@ -105,6 +114,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Declaring: A'), findsOneWidget);
+      expect(picker, findsNothing);
+      expect(find.bySemanticsLabel('Rank locked'), findsOneWidget);
       await tester.tap(find.text('Challenge'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Private Reveal'), findsOneWidget);

@@ -93,7 +93,7 @@ void main() {
         await CardSpriteAtlas.instance.preloadAll();
       });
 
-      final hand = Rank.values
+      final hand = Rank.values.reversed
           .map(
             (r) => PlayingCard(
               cardId: 'd0_hearts_${r.name}',
@@ -148,6 +148,14 @@ void main() {
       await tester.pump();
 
       expect(find.byType(CustomPaint), findsWidgets);
+      // At 360 logical pixels all 13 ranks fit in two rows, regardless of deal order.
+      final picker = find.byKey(const ValueKey('declarationRanks'));
+      final labels = find.descendant(of: picker, matching: find.byType(Text));
+      expect(
+        tester.widgetList<Text>(labels).map((label) => label.data),
+        'A 2 3 4 5 6 7 8 9 10 J Q K'.split(' '),
+      );
+      expect(tester.getSize(picker).height, lessThanOrEqualTo(96));
 
       // Tap Ace to select -> selection overlay updates Selected: 1
       await tester.tap(find.byType(PlayingCardWidget).first);

@@ -68,13 +68,6 @@ class _HandViewState extends State<HandView> {
         ? pub.declaredRank
         : _selectedEmptyPileRank;
 
-    final distinctHandRanks = <Rank>[];
-    for (final card in pv.hand) {
-      if (!distinctHandRanks.contains(card.rank)) {
-        distinctHandRanks.add(card.rank);
-      }
-    }
-
     final canPlay =
         isMyTurn &&
         pub.pendingWinnerPlayerId == null &&
@@ -103,13 +96,12 @@ class _HandViewState extends State<HandView> {
             const SizedBox(height: 10),
             _buildHandCards(pv.hand),
             const SizedBox(height: 12),
-            _buildDeclarationPicker(
-              distinctHandRanks: distinctHandRanks,
-              isActivePile: isActivePile,
-              activeDeclaredRank: pub.declaredRank,
-            ),
-            const SizedBox(height: 10),
+            if (!isActivePile) ...[
+              _buildDeclarationPicker(pv.hand),
+              const SizedBox(height: 10),
+            ],
             _buildSelectionStatusBar(
+              locked: isActivePile,
               selectedCount: _selectedCardIds.length,
               effectiveRank: effectiveRank,
             ),
@@ -225,47 +217,31 @@ class _HandViewState extends State<HandView> {
     );
   }
 
-  Widget _buildDeclarationPicker({
-    required List<Rank> distinctHandRanks,
-    required bool isActivePile,
-    required Rank? activeDeclaredRank,
-  }) {
-    final ranksToShow = List<Rank>.of(distinctHandRanks);
-    if (isActivePile &&
-        activeDeclaredRank != null &&
-        !ranksToShow.contains(activeDeclaredRank)) {
-      ranksToShow.insert(0, activeDeclaredRank);
-    }
+  Widget _buildDeclarationPicker(List<PlayingCard> hand) {
+    final held = hand.map((card) => card.rank).toSet();
+    final ranksToShow = Rank.values.where(held.contains);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          isActivePile ? 'Declare Rank (Locked to Pile)' : 'Declare Rank',
-          style: const TextStyle(color: Colors.white70, fontSize: 12),
+        const Text(
+          'Declare Rank',
+          style: TextStyle(color: Colors.white70, fontSize: 12),
         ),
         const SizedBox(height: 6),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          key: const ValueKey('declarationRanks'),
+          spacing: 4,
+          runSpacing: 4,
           children: ranksToShow
               .map((rank) {
-                final isSelected = isActivePile
-                    ? rank == activeDeclaredRank
-                    : rank == _selectedEmptyPileRank;
-                final canTap = !isActivePile;
+                final isSelected = rank == _selectedEmptyPileRank;
 
                 return GestureDetector(
-                  onTap: canTap
-                      ? () {
-                          setState(() {
-                            _selectedEmptyPileRank = rank;
-                          });
-                        }
-                      : null,
+                  onTap: () => setState(() => _selectedEmptyPileRank = rank),
                   child: Container(
                     width: 44,
-                    height: 40,
+                    height: 44,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: isSelected
@@ -282,9 +258,7 @@ class _HandViewState extends State<HandView> {
                     child: Text(
                       rankShortLabel(rank),
                       style: TextStyle(
-                        color: isSelected
-                            ? kCardClubGreen
-                            : (canTap ? Colors.white : Colors.white38),
+                        color: isSelected ? kCardClubGreen : Colors.white,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -298,6 +272,7 @@ class _HandViewState extends State<HandView> {
   }
 
   Widget _buildSelectionStatusBar({
+    required bool locked,
     required int selectedCount,
     required Rank? effectiveRank,
   }) {
@@ -321,6 +296,13 @@ class _HandViewState extends State<HandView> {
         children: <Widget>[
           Text(countText, style: const TextStyle(color: Colors.white70)),
           const Text('|', style: TextStyle(color: Colors.white24)),
+          if (locked)
+            const Icon(
+              Icons.lock_outline,
+              size: 16,
+              color: kCardClubGreen,
+              semanticLabel: 'Rank locked',
+            ),
           Text(
             rankText,
             style: TextStyle(
@@ -373,9 +355,11 @@ class _HandViewState extends State<HandView> {
               disabledForegroundColor: Colors.white24,
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
-            child: const Text(
-              'Play',
-              style: TextStyle(fontWeight: FontWeight.w700),
+            child: Text(
+              _selectedCardIds.isEmpty
+                  ? 'Play'
+                  : 'Play ${_selectedCardIds.length}',
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         ),
