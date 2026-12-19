@@ -1,9 +1,20 @@
-# Phase 3 Report (Steps A & B): Bluff UI, Sprite Cards & Multiplayer Integration
+# Phase 3 Report — Bluff UI, Multiplayer and Gameplay (Steps A–C)
 
 - **Phase:** 3 — Bluff game UI & multiplayer integration
 - **Branch:** `phase-3-bluff-ui`
 - **Status:** Awaiting sign-off (manual emulator + physical phone verification)
-- **Date:** 2026-12-13
+- **Initial report date:** 2026-12-13
+
+## Step C completion and 3C.13 results
+
+The results screen celebrates a confirmed winner after the final animation. It shows duration when available, turns, largest pile, attempts and successful challenges. Awards credit cards played and bluffs caught, including ties. Hidden plays stay private. See ADR 0002. Bot and spectator rematches advance the seed. The multiplayer host can start a new deal with connected players. Debug scenarios have no measured duration.
+
+Final verification passed with 53 Dart tests, 35 Flutter tests, both analyzers with fatal infos, and the Android debug build. The emulator and physical phone checks remain open.
+
+- [ ] Host and join across the emulator and phone. Play through both a final challenge and an unchallenged win.
+- [ ] Confirm only the challenger sees faces, including on a dedicated table. Check background concealment, audio and vibration on hardware.
+- [ ] Compare final scores and duration. Start a host rematch and confirm fresh hands and reset totals on both devices.
+- [ ] Check the 30-card scenario, spectator replay and results readability on small screens.
 
 ## 1. Root Cause of Reported Lobby/Join Bug
 

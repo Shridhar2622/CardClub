@@ -50,6 +50,12 @@ void main() {
       runner.setSpeed(BotSpeed.normal);
       runner.restartSameSeed();
       expect(run(), first);
+      runner.rematch();
+      expect(read().spectator, isTrue);
+      expect(read().seed, 322);
+      expect(read().publicView!.stats.turns, 0);
+      expect(read().publicView!.winnerPlayerId, isNull);
+      runner.stopMatch();
     },
   );
 

@@ -160,6 +160,11 @@ class BotMatchRunner extends Notifier<BotMatchState> {
   final _history = <String, double>{};
   int _turn = 0;
   BotDebugScenario? _scenario;
+  final _clock = Stopwatch();
+  int? get finalDurationMs =>
+      _scenario == null && state.publicView?.winnerPlayerId != null
+      ? _clock.elapsedMilliseconds
+      : null;
   Timer? _botTimer;
   int _generation = 0;
   late Random _botRandom;
@@ -209,6 +214,10 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     _history.clear();
     _turn = 0;
     final engineState = BluffEngine.newGame(config, random: Random(seed));
+    _clock
+      ..reset()
+      ..stop();
+    if (!startPaused) _clock.start();
     state = BotMatchState._withEngine(
       engineState,
       lastConfig: config,
@@ -244,6 +253,19 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     );
   }
 
+  /// Fresh deal with the same seats, difficulty, pacing and spectator role.
+  void rematch() {
+    final config = state._lastConfig;
+    if (config == null || state.publicView?.winnerPlayerId == null) return;
+    startMatch(
+      config: config,
+      speed: state.speed,
+      seed: state.seed + 1,
+      difficulty: _difficulty,
+      spectator: state.spectator,
+    );
+  }
+
   /// Stops the match and cancels any pending bot timer.
   void stopMatch() {
     _cancelTimerAndBumpGeneration();
@@ -252,6 +274,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
   /// Pauses automatic bot execution.
   void pause() {
+    _clock.stop();
     _botTimer?.cancel();
     _botTimer = null;
     state = state.copyWith(paused: true);
@@ -259,6 +282,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
   /// Resumes automatic bot execution and schedules the next bot turn if active.
   void resume() {
+    if (state.publicView?.winnerPlayerId == null) _clock.start();
     state = state.copyWith(paused: false);
     _scheduleNextBotIfNeeded();
   }
@@ -531,6 +555,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
 
     try {
       final result = BluffEngine.apply(current, action);
+      if (result.state.winnerPlayerId != null) _clock.stop();
       _turn++;
       if (action is ChallengeAction) {
         final summary = result.state.publicView().lastChallengeSummary!;

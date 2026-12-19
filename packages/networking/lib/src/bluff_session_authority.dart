@@ -135,6 +135,7 @@ class BluffSessionAuthority {
 
   BluffSessionConfig _config = const BluffSessionConfig();
   BluffState? _gameState;
+  final _matchClock = Stopwatch();
   final List<String> _gameLog = <String>[];
 
   /// Stream of authoritative lobby snapshots emitted locally.
@@ -435,6 +436,9 @@ class BluffSessionAuthority {
     );
 
     _gameState = BluffEngine.newGame(bluffConfig, random: random ?? Random());
+    _matchClock
+      ..reset()
+      ..start();
     _gameStarted = true;
     _lobbyVersion++;
     _stateVersion++;
@@ -517,6 +521,7 @@ class BluffSessionAuthority {
       final result = BluffEngine.apply(state, action);
       record.lastClientSeq = envelope.seq;
       _gameState = result.state;
+      if (result.state.winnerPlayerId != null) _matchClock.stop();
       _stateVersion++;
       final entries = result.events.map(_formatEvent).toList();
       _gameLog.insertAll(0, entries.reversed);
@@ -626,9 +631,11 @@ class BluffSessionAuthority {
     final isPlaying = state.hands.containsKey(record.playerId) &&
         (record.playerId != hostPlayerId || _config.hostPlays);
 
-    final publicJson = state.publicView().toJson();
-    final privateJson =
-        isPlaying ? state.viewFor(record.playerId).toJson() : null;
+    final duration = _matchClock.elapsedMilliseconds;
+    final publicJson = state.publicView(durationMs: duration).toJson();
+    final privateJson = isPlaying
+        ? state.viewFor(record.playerId, durationMs: duration).toJson()
+        : null;
 
     _sendTo(
       transport,

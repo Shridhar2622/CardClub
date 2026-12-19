@@ -117,6 +117,34 @@ void main() {
           ['b1', 'b2']);
       expect(s.viewFor('D').lastChallengeReveal, isNull);
       expect(s.viewFor('B').hand.length, 4);
+      final stats = s.publicView().stats;
+      expect(stats.turns, 3);
+      expect(stats.largestPile, 3);
+      expect(stats.played, {'A': 1, 'B': 2});
+      expect(stats.challenges, {'C': 1});
+      expect(stats.catches, {'C': 1});
+      expect(BluffPublicView.fromJson(s.publicView().toJson()).stats.toJson(),
+          stats.toJson());
+      expect(_fourPlayerState().stats.turns, 0);
+    });
+
+    test('passes count once and never disclose an unchallenged bluff', () {
+      var s = BluffEngine.apply(
+              _fourPlayerState(),
+              const PlayCardsAction(
+                  playerId: 'A',
+                  cardIds: ['a1', 'a2', 'a3'],
+                  declaredRank: Rank.ace))
+          .state;
+      for (final id in ['B', 'C', 'D']) {
+        s = BluffEngine.apply(s, PassAction(playerId: id)).state;
+      }
+      expect(s.winnerPlayerId, 'A');
+      expect(s.stats.turns, 4);
+      expect(s.stats.largestPile, 3);
+      expect(s.stats.challenges, isEmpty);
+      expect(s.stats.catches, isEmpty);
+      expect(s.stats.toJson().toString(), isNot(contains('a3')));
     });
 
     test('rejects out-of-turn play, empty play, and wrong rank', () {

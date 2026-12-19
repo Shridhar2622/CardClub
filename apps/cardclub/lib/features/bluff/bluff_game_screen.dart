@@ -4,6 +4,7 @@ import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bot_match_runner.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/bluff/game_feedback.dart';
+import 'package:cardclub/features/bluff/match_results.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
 import 'package:cardclub/features/hand_view/hand_privacy.dart';
@@ -110,6 +111,8 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
             : HostingMode.mode1HostPlays,
         publicView: publicView,
         playerView: botState.humanView,
+        durationMs: botRunner.finalDurationMs,
+        rematch: botRunner.finalDurationMs == null ? null : botRunner.rematch,
         gameLog: botState.gameLog,
         playerNames: const <String, String>{},
         connected: true,
@@ -231,6 +234,10 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
       mode: mode,
       publicView: publicView,
       playerView: snapshot.privateView,
+      durationMs: publicView.durationMs,
+      rematch: session.isHost && snapshot.connected && snapshot.config != null
+          ? () => sessionCtrl.startGame(snapshot.config!)
+          : null,
       gameLog: snapshot.gameLog,
       playerNames: playerNames,
       connected: snapshot.connected,
@@ -281,6 +288,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
 
     return _buildScaffold(
       mode: controllerState.hostingMode,
+      durationMs: controller.elapsedMs,
       publicView: publicView,
       playerView: playerView,
       gameLog: controllerState.gameLog,
@@ -331,6 +339,8 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
   }
 
   Widget _buildScaffold({
+    required int? durationMs,
+    VoidCallback? rematch,
     required HostingMode mode,
     required BluffPublicView publicView,
     required BluffPlayerView? playerView,
@@ -446,47 +456,55 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
             if (errorMessage != null)
               _buildErrorBanner(errorMessage, onClearError),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  return switch (mode) {
-                    HostingMode.mode2DedicatedTable => MasterTableView(
-                      publicView: publicView,
-                      gameLog: gameLog,
-                      playerNames: playerNames,
-                      compact: false,
-                    ),
-                    HostingMode.mode3PlayerDevice =>
-                      playerView == null
-                          ? const SizedBox.shrink()
-                          : _buildMode3PlayerLayout(
-                              publicView: publicView,
-                              playerView: playerView,
-                              gameLog: gameLog,
-                              playerNames: playerNames,
-                              constraints: constraints,
-                              onPlay: onPlay,
-                              onPass: onPass,
-                              onChallenge: onChallenge,
-                            ),
-                    HostingMode.mode1HostPlays =>
-                      playerView == null
-                          ? MasterTableView(
-                              publicView: publicView,
-                              gameLog: gameLog,
-                              playerNames: playerNames,
-                            )
-                          : _buildMode1HostPlaysLayout(
-                              publicView: publicView,
-                              playerView: playerView,
-                              gameLog: gameLog,
-                              playerNames: playerNames,
-                              constraints: constraints,
-                              onPlay: onPlay,
-                              onPass: onPass,
-                              onChallenge: onChallenge,
-                            ),
-                  };
-                },
+              child: MatchResults(
+                view: publicView,
+                names: playerNames,
+                durationMs: durationMs,
+                rematch: rematch,
+                leave: onLeaveOrNewGame,
+                network: widget.isMultiplayer,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    return switch (mode) {
+                      HostingMode.mode2DedicatedTable => MasterTableView(
+                        publicView: publicView,
+                        gameLog: gameLog,
+                        playerNames: playerNames,
+                        compact: false,
+                      ),
+                      HostingMode.mode3PlayerDevice =>
+                        playerView == null
+                            ? const SizedBox.shrink()
+                            : _buildMode3PlayerLayout(
+                                publicView: publicView,
+                                playerView: playerView,
+                                gameLog: gameLog,
+                                playerNames: playerNames,
+                                constraints: constraints,
+                                onPlay: onPlay,
+                                onPass: onPass,
+                                onChallenge: onChallenge,
+                              ),
+                      HostingMode.mode1HostPlays =>
+                        playerView == null
+                            ? MasterTableView(
+                                publicView: publicView,
+                                gameLog: gameLog,
+                                playerNames: playerNames,
+                              )
+                            : _buildMode1HostPlaysLayout(
+                                publicView: publicView,
+                                playerView: playerView,
+                                gameLog: gameLog,
+                                playerNames: playerNames,
+                                constraints: constraints,
+                                onPlay: onPlay,
+                                onPass: onPass,
+                                onChallenge: onChallenge,
+                              ),
+                    };
+                  },
+                ),
               ),
             ),
           ],

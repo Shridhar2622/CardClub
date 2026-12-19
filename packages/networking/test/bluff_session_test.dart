@@ -268,7 +268,7 @@ void main() {
         payload: <String, dynamic>{
           'actionType': 'play_cards',
           'cardIds': <String>[playedCard.cardId],
-          'declaredRank': Rank.ace.name,
+          'declaredRank': playedCard.rank.name,
         },
       ),
     );
@@ -296,6 +296,36 @@ void main() {
           .payload['privateView'] as Map<String, dynamic>,
     );
     expect(hostLatest.lastChallengeReveal, isNull);
+    expect(
+        hostLatest
+            .publicView.stats.challenges[playerB.currentSnapshot.playerId],
+        1);
+    await hostPair.clientSide.send(ProtocolEnvelope(
+      type: 'action',
+      seq: 3,
+      sessionId: authority.sessionId,
+      playerId: BluffSessionAuthority.hostPlayerId,
+      payload: <String, dynamic>{
+        'actionType': 'play_cards',
+        'cardIds': hostLatest.hand.map((c) => c.cardId).toList(),
+        'declaredRank': hostLatest.hand.first.rank.name
+      },
+    ));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await playerB
+        .sendAction(PassAction(playerId: playerB.currentSnapshot.playerId));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final result = playerB.currentSnapshot.publicView!;
+    expect(result.winnerPlayerId, BluffSessionAuthority.hostPlayerId);
+    expect(result.stats.turns, 4);
+    expect(result.stats.largestPile, 25);
+    expect(result.durationMs, greaterThan(0));
+    expect(playerB.currentSnapshot.privateView!.publicView.durationMs,
+        result.durationMs);
+    authority.startGame(random: Random(33));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(playerB.currentSnapshot.publicView!.stats.turns, 0);
+    expect(playerB.currentSnapshot.publicView!.durationMs, isNull);
   });
 
   test(

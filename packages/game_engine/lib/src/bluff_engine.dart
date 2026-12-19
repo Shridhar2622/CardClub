@@ -96,6 +96,22 @@ class BluffEngine {
     };
   }
 
+  static BluffStats _record(BluffState state, BluffAction action,
+      {bool caught = false}) {
+    final previous = state.stats;
+    final id = action.playerId;
+    final count = action is PlayCardsAction ? action.cardIds.length : 0;
+    Map<String, int> add(Map<String, int> totals, int delta) =>
+        delta == 0 ? totals : {...totals, id: (totals[id] ?? 0) + delta};
+    final pile = state.pile.length + count;
+    return BluffStats(
+        turns: previous.turns + 1,
+        largestPile: pile > previous.largestPile ? pile : previous.largestPile,
+        played: add(previous.played, count),
+        challenges: add(previous.challenges, action is ChallengeAction ? 1 : 0),
+        catches: add(previous.catches, caught ? 1 : 0));
+  }
+
   static BluffStepResult _applyPlay(
     BluffState state,
     PlayCardsAction action,
@@ -168,6 +184,7 @@ class BluffEngine {
     final isFinalPlay = remainingHand.isEmpty;
 
     final nextState = BluffState(
+      stats: _record(state, action),
       playerIds: state.playerIds,
       direction: state.direction,
       hands: updatedHands,
@@ -201,6 +218,7 @@ class BluffEngine {
   }
 
   static BluffStepResult _applyPass(BluffState state, PassAction action) {
+    final stats = _record(state, action);
     if (state.pile.isEmpty || state.lastPlay == null) {
       throw const BluffInvalidActionException(
         'Cannot pass on an empty pile.',
@@ -212,6 +230,7 @@ class BluffEngine {
       if (newPendingPasses >= state.playerIds.length - 1) {
         final winnerId = state.pendingWinnerPlayerId!;
         final nextState = BluffState(
+          stats: stats,
           playerIds: state.playerIds,
           direction: state.direction,
           hands: state.hands,
@@ -234,6 +253,7 @@ class BluffEngine {
         state.direction,
       );
       final nextState = BluffState(
+        stats: stats,
         playerIds: state.playerIds,
         direction: state.direction,
         hands: state.hands,
@@ -268,6 +288,7 @@ class BluffEngine {
     if (newPasses >= playerCount) {
       final discardedCount = state.pile.length;
       final nextState = BluffState(
+        stats: stats,
         playerIds: state.playerIds,
         direction: state.direction,
         hands: state.hands,
@@ -303,6 +324,7 @@ class BluffEngine {
       state.direction,
     );
     final nextState = BluffState(
+      stats: stats,
       playerIds: state.playerIds,
       direction: state.direction,
       hands: state.hands,
@@ -391,6 +413,7 @@ class BluffEngine {
     }
 
     final nextState = BluffState(
+      stats: _record(state, action, caught: wasBluff),
       playerIds: state.playerIds,
       direction: state.direction,
       hands: updatedHands,

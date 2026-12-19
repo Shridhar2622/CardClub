@@ -1,5 +1,44 @@
 import 'package:shared_models/src/card.dart';
 
+/// Totals derived exclusively from public actions, keyed by seat ID.
+class BluffStats {
+  const BluffStats.empty()
+      : turns = 0,
+        largestPile = 0,
+        played = const {},
+        challenges = const {},
+        catches = const {};
+
+  BluffStats(
+      {required this.turns,
+      required this.largestPile,
+      required Map<String, int> played,
+      required Map<String, int> challenges,
+      required Map<String, int> catches})
+      : played = Map.unmodifiable(played),
+        challenges = Map.unmodifiable(challenges),
+        catches = Map.unmodifiable(catches);
+
+  final int turns, largestPile;
+  final Map<String, int> played, challenges, catches;
+
+  factory BluffStats.fromJson(Map<String, dynamic> json) => BluffStats(
+        turns: json['turns'] as int,
+        largestPile: json['largestPile'] as int,
+        played: (json['played'] as Map).cast<String, int>(),
+        challenges: (json['challenges'] as Map).cast<String, int>(),
+        catches: (json['catches'] as Map).cast<String, int>(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'turns': turns,
+        'largestPile': largestPile,
+        'played': played,
+        'challenges': challenges,
+        'catches': catches
+      };
+}
+
 /// Circular turn order around the table.
 enum TurnDirection {
   clockwise,
@@ -143,6 +182,8 @@ class BluffChallengeReveal {
 class BluffPublicView {
   /// Creates a public table view.
   const BluffPublicView({
+    this.stats = const BluffStats.empty(),
+    this.durationMs,
     required this.playerIds,
     required this.direction,
     required this.players,
@@ -166,6 +207,10 @@ class BluffPublicView {
     final rawDeclared = json['declaredRank'] as String?;
     final rawSummary = json['lastChallengeSummary'] as Map<String, dynamic>?;
     return BluffPublicView(
+      stats: json['stats'] == null
+          ? const BluffStats.empty()
+          : BluffStats.fromJson(json['stats'] as Map<String, dynamic>),
+      durationMs: json['durationMs'] as int?,
       playerIds: (json['playerIds'] as List<dynamic>).cast<String>(),
       direction: TurnDirection.values.byName(json['direction'] as String),
       players: rawPlayers
@@ -234,6 +279,8 @@ class BluffPublicView {
 
   /// Public summary of the most recent challenge (if any).
   final BluffChallengeSummary? lastChallengeSummary;
+  final BluffStats stats;
+  final int? durationMs;
 
   /// Serializes to JSON.
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -252,6 +299,8 @@ class BluffPublicView {
         'pendingWinnerPlayerId': pendingWinnerPlayerId,
         'winnerPlayerId': winnerPlayerId,
         'lastChallengeSummary': lastChallengeSummary?.toJson(),
+        'stats': stats.toJson(),
+        if (durationMs != null) 'durationMs': durationMs,
       };
 }
 

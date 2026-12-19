@@ -1,6 +1,7 @@
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/game_feedback.dart';
+import 'package:cardclub/features/bluff/match_results.dart';
 import 'package:flutter/services.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
@@ -43,6 +44,47 @@ BluffState _sampleState() {
 }
 
 void main() {
+  testWidgets(
+    'results wait for a confirmed winner and show only public achievements',
+    (tester) async {
+      var state = BluffEngine.apply(
+        _sampleState(),
+        const PlayCardsAction(
+          playerId: 'A',
+          cardIds: ['a1', 'a2', 'a3'],
+          declaredRank: Rank.ace,
+        ),
+      ).state;
+      var restarted = false;
+      Widget screen() => MaterialApp(
+        home: Scaffold(
+          body: MatchResults(
+            view: state.publicView(),
+            names: const {'A': 'Alex'},
+            durationMs: 75400,
+            rematch: () => restarted = true,
+            leave: () {},
+            network: false,
+            child: const SizedBox(),
+          ),
+        ),
+      );
+      await tester.pumpWidget(screen());
+      expect(find.text('Rematch'), findsNothing);
+      for (final id in ['B', 'C']) {
+        state = BluffEngine.apply(state, PassAction(playerId: id)).state;
+      }
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      expect(find.text('Alex wins!'), findsOneWidget);
+      expect(find.text('01:15'), findsOneWidget);
+      expect(find.textContaining('Most cards played'), findsOneWidget);
+      expect(find.textContaining('Most bluffs caught'), findsNothing);
+      await tester.ensureVisible(find.text('Rematch'));
+      await tester.tap(find.text('Rematch'));
+      expect(restarted, isTrue);
+    },
+  );
   testWidgets(
     'sound preference is independent of public reactions and fast mode',
     (tester) async {

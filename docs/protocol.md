@@ -189,3 +189,13 @@ Only declaredRank is locked on an active pile. lastPlayCount reports the
 actual size of the latest play. The authority accepts any nonempty set of
 distinct owned cards on a legal play turn. A challenge checks only the
 latest play and awards the entire pile to the losing side.
+
+## Bluff public match totals (Phase 3C.13)
+
+Both public view copies in v1 state updates include an additive `stats` object.
+`turns` counts accepted plays, passes and challenges. `largestPile` is the peak card count.
+`played`, `challenges` and `catches` map seat IDs to cards played, challenges made and
+successful challenges respectively. Missing entries count as zero. Older snapshots
+without stats decode to empty totals. Completed multiplayer views also include
+`durationMs`, the authority's elapsed milliseconds from deal to confirmed win.
+Rematches use the existing start and snapshot messages with reset stats and advancing versions.

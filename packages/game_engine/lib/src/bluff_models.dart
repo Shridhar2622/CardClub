@@ -208,6 +208,7 @@ class GameWonEvent extends BluffEvent {
 class BluffState {
   /// Creates an authoritative Bluff state.
   BluffState({
+    this.stats = const BluffStats.empty(),
     required List<String> playerIds,
     required this.direction,
     required Map<String, List<PlayingCard>> hands,
@@ -279,9 +280,13 @@ class BluffState {
   /// Private challenge reveal (only exposed to the challenger via [viewFor]).
   final BluffChallengeReveal? lastChallengeReveal;
 
+  final BluffStats stats;
+
   /// Projects only public table state (zero private card identities).
-  BluffPublicView publicView() {
+  BluffPublicView publicView({int? durationMs}) {
     return BluffPublicView(
+      stats: stats,
+      durationMs: winnerPlayerId == null ? null : durationMs,
       playerIds: playerIds,
       direction: direction,
       players: playerIds
@@ -308,7 +313,7 @@ class BluffState {
   }
 
   /// Projects [playerId]'s private view (hand + challenger-only reveal).
-  BluffPlayerView viewFor(String playerId) {
+  BluffPlayerView viewFor(String playerId, {int? durationMs}) {
     final hand = hands[playerId];
     if (hand == null) {
       throw ArgumentError.value(playerId, 'playerId', 'Unknown player.');
@@ -316,7 +321,7 @@ class BluffState {
     final reveal = lastChallengeReveal;
     return BluffPlayerView(
       playerId: playerId,
-      publicView: publicView(),
+      publicView: publicView(durationMs: durationMs),
       hand: hand,
       lastChallengeReveal:
           (reveal != null && reveal.challengerId == playerId) ? reveal : null,

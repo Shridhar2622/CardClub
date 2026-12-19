@@ -88,6 +88,8 @@ final bluffControllerProvider =
 
 /// Bridges the pure-Dart [BluffEngine] to the Flutter UI via projections.
 class BluffGameController extends Notifier<BluffControllerState> {
+  final _clock = Stopwatch();
+  int get elapsedMs => _clock.elapsedMilliseconds;
   @override
   BluffControllerState build() => const BluffControllerState();
 
@@ -119,6 +121,9 @@ class BluffGameController extends Notifier<BluffControllerState> {
       activeViewerId: localViewerId ?? state.playerIds.first,
       gameLog: const <String>['Game started — any player may lead'],
     );
+    _clock
+      ..reset()
+      ..start();
   }
 
   /// Switches the active local viewer (dev/test-only seat switcher).
@@ -164,6 +169,7 @@ class BluffGameController extends Notifier<BluffControllerState> {
 
     try {
       final result = BluffEngine.apply(current, action);
+      if (result.state.winnerPlayerId != null) _clock.stop();
       final newEntries = result.events
           .map(_formatEvent)
           .where((msg) => msg.isNotEmpty)

@@ -1,7 +1,7 @@
 # Phase 3 Plan: Bluff Game UI & Engine Integration (Revised)
 
 - **Phase:** 3 — Bluff game UI & engine integration
-- **Status:** Revised Draft — awaiting approval
+- **Status:** Implemented, awaiting device verification and sign-off
 - **Branch:** `phase-3-bluff-ui` (branched from `main`)
 
 ## 1. Goal
@@ -95,6 +95,6 @@ Build the minimal, pure-black (`#000000`) **Bluff** game UI in `apps/cardclub` i
 - [x] 3C.10 Challenge and gameplay animations
 - [x] 3C.11 Sound, haptics and reactions
 - [x] 3C.12 Spectator mode and testing tools
-- [ ] 3C.13 Post-game statistics
+- [x] 3C.13 Post-game statistics
 
 Verify and report each unit before proceeding. Keep Android multiplayer sign-off separate.
