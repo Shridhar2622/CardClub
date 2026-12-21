@@ -151,3 +151,10 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Narrow motion updates in the hand to moving layers where measurements show repeated work. Reuse stable card content while updating positions, hit targets and selection correctly.
 - [x] Isolate Mode 1 divider updates from unrelated screen work. Preserve live resizing and the existing collapse behavior. Verify turn, pile, hand and privacy updates during motion.
 - [x] Compare before and after counts, run all tests and both analyzers, and record results. Check frame timing on the same phone in profile mode when connected. Keep only changes with demonstrated benefit.
+
+## Step I — OPT.3B First deal and pile timing
+
+- [x] Separate app startup, setup and first deal in profile measurements. Compare the normal Bluff route with the existing immediate two-deck stress run. Use frame timestamps to attribute late timing batches to the correct motion. Record build and raster times separately.
+- [x] Compare repeatable 52- and 104-card deals and single- and multi-card plays on the same phone. Confirm whether the pile slowdown repeats before changing rendering.
+- [x] If supported by measurements, reuse seat coordinates within each frame and skip completed flights. Preserve the 1550 ms deal, flight paths, card order, landing times, pile layers and live resizing. Keep the existing settled pile cache.
+- [x] Test start, mid-flight, landing, interruption, resize and rematch. Run both analyzers and all tests. Repeat phone measurements in reverse order, report regressions, keep only demonstrated improvements and restore the normal app after profiling.

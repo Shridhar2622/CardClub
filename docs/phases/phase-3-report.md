@@ -286,3 +286,21 @@ Physical checks pending. Compare joining on hotspot and Wi-Fi, rescan after chan
 - Six scroll steps changed 78 and 64 retained artwork widget instances before and zero after for 13 and 104 cards. A moving collection card retained its artwork. Four divider samples previously differed from the initial app bar and zero did after. The new mid-drag test verified privacy, turn, pile and hand changes. Both analyzers clean, 60 Dart and 59 Flutter tests passed.
 - RMX3761 profile benchmark (tool/profile_hand.dart), baseline, updated, updated, baseline. Six warm rounds per version. Median of per-round median UI milliseconds for scrolling fell from 2.855 to 2.59 and collection from 3.145 to 2.86. All warm scroll frames met the 16.67 ms budget on both versions. Overall warm frames above budget rose from 5/3624 to 9/3624, including 3 versus 8 pile frames. No overall smoothness improvement established.
 - Cold deals were uneven (12/25 and 18/45 slow before, 10/10 and 25/33 after). The benchmark preloads at startup and does not measure the normal setup route. Check cold deals and pile animation in the normal app, plus privacy and table dragging on two phones. No rules or protocol changes. Installed and launched the standard profile app from lib/main.dart on the realme after benchmarking.
+
+## Step I — OPT.3B Deal and pile measurements
+
+- Added tool/profile_deal.dart. Run from apps/cardclub with flutter run --profile -t tool/profile_deal.dart on an unlocked phone. Leave the screen untouched until CCBench done. Restore the normal entry with flutter run --profile -t lib/main.dart. One interrupted trial was excluded.
+- Uses the home, setup and game screens, four seats, seed 321 and paused bots. Scripted navigation replaces manual taps. Each run includes three 52-card setup deals, two 104-card setup deals, a direct 104-card route without setup, and three each of one- and four-card plays. The direct route runs after the first game, so it does not measure process startup. Frame build timestamps separate late batches. Startup and setup are outside deal windows.
+- Tested per-frame seat coordinates and skipping landed cards. Dropped combined transforms after 33/372 slow setup-104 frames versus 14/374 in the original. Then tested the original motion with simpler single-back layout and shared fan content. Final sequence was baseline, candidate, candidate, baseline, candidate, baseline. RMX3761 profile mode, 16.67 ms threshold for either build or raster. The final pair ran after builds completed.
+
+| Metric | Step H baseline | Second candidate |
+| --- | ---: | ---: |
+| First 52-card deal slow frames | 12/269 | 12/272 |
+| All deals slow frames | 57/1669 | 73/1661 |
+| Pile slow frames | 12/622 | 17/620 |
+| Median of deal UI / raster medians (ms) | 2.935 / 14.19 | 2.865 / 14.13 |
+| Median of pile UI / raster medians (ms) | 2.39 / 13.52 | 2.25 / 13.35 |
+
+- High variance. One candidate 104-card deal had 22/87 slow frames. The last candidate run had 19/763 slow frames versus 23/765 for the final baseline. No repeatable smoothness gain across all runs. Retained Step H rendering and timing. No gameplay, artwork or protocol change. Next investigate raster spikes with a device trace before changing rendering again.
+- Added card centering, border, two-deck timing, live resize and rematch checks. Existing tests cover interrupted dealing and layered pile landings. Manual verification remains open for actual phone-to-phone play and first-deal behavior on other devices.
+- Final verification passed 60 Dart and 61 Flutter tests and both analyzers. Rebuilt lib/main.dart in profile mode, installed it on the realme and confirmed a successful launch.

@@ -1,3 +1,5 @@
+import 'dart:math' show Random;
+
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/game_feedback.dart';
@@ -8,6 +10,7 @@ import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
 import 'package:cardclub/features/table_view/master_table_view.dart';
+import 'package:cardclub/features/table_view/table_art.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
 import 'package:cardclub/features/lobby/host_lobby_screen.dart';
 import 'package:cardclub/features/lobby/join_game_screen.dart';
@@ -485,6 +488,85 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a single back stays centered and keeps its border in both sizes',
+    (tester) async {
+      for (final pile in [true, false]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(child: TableFan(count: 1, pile: pile)),
+          ),
+        );
+        final fan = find.byType(TableFan);
+        final back = find.byType(CardBack);
+        expect(tester.getCenter(back), tester.getCenter(fan));
+        expect(
+          tester.getSize(fan),
+          pile ? const Size(76, 82) : const Size(52, 28),
+        );
+        expect(tester.getSize(back).width, pile ? 45 : 13);
+        expect(tester.getSize(back).height, closeTo(pile ? 64.6 : 19, 0.001));
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(child: TableFan(count: 3, pile: pile)),
+          ),
+        );
+        expect(back, findsNWidgets(3));
+        expect(tester.getCenter(back.at(1)), tester.getCenter(fan));
+      }
+    },
+  );
+  testWidgets('two-deck flights keep timing across resize and rematch', (
+    tester,
+  ) async {
+    final view = BluffEngine.newGame(
+      BluffConfig(
+        playerIds: const ['A', 'B', 'C', 'D'],
+        deckCount: 2,
+        direction: TurnDirection.clockwise,
+      ),
+      random: Random(321),
+    ).publicView();
+    Widget table(double width, int match) => MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: width,
+          height: 320,
+          child: MasterTableView(
+            key: ValueKey(match),
+            publicView: view,
+            gameLog: const [],
+            compact: true,
+          ),
+        ),
+      ),
+    );
+    Finder card(int i) => find.byKey(ValueKey('deal_$i'));
+    await tester.pumpWidget(table(400, 1));
+    await tester.pump(const Duration(milliseconds: 775));
+    for (var i = 0; i < 104; i++) {
+      expect(
+        card(i),
+        i >= 36 && i <= 67 ? findsOneWidget : findsNothing,
+        reason: 'flight $i',
+      );
+    }
+    final before = tester.getCenter(card(50));
+    await tester.pumpWidget(table(560, 1));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(tester.getCenter(card(50)).dx, greaterThan(before.dx));
+    await tester.pump(const Duration(milliseconds: 409));
+    expect(card(72), findsNothing);
+    expect(card(73), findsOneWidget);
+    expect(card(103), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(card(103), findsNothing);
+    await tester.pumpWidget(table(400, 2));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(card(0), findsOneWidget);
+    expect(card(103), findsNothing);
+    await tester.pumpAndSettle();
+  });
   testWidgets('table deals, plays, passes and discards backs without replay', (
     tester,
   ) async {
