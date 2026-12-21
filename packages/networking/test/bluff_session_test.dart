@@ -236,11 +236,20 @@ void main() {
     addTearDown(playerB.dispose);
     await playerB.connect();
 
+    Future<void> waitForTurn(int turn) async {
+      bool matches(BluffClientSnapshot s) => s.publicView?.stats.turns == turn;
+      if (!matches(playerB.currentSnapshot)) {
+        await playerB.snapshots
+            .firstWhere(matches)
+            .timeout(const Duration(seconds: 5));
+      }
+    }
+
     authority.startGame(
       config: const BluffSessionConfig(hostPlays: true),
       random: Random(99),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await waitForTurn(0);
 
     final hostStateMsg = hostStates.lastWhere((e) => e.type == 'state_update');
     final hostPrivate = BluffPlayerView.fromJson(
@@ -272,17 +281,17 @@ void main() {
         },
       ),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await waitForTurn(1);
 
     expect(playerB.currentSnapshot.publicView?.pileCount, equals(1));
     expect(playerB.currentSnapshot.publicView?.currentTurnPlayerId,
         equals(playerB.currentSnapshot.playerId));
 
-    // Duplicate seq from Player B? Wait: let's send a valid challenge from Player B
+    // The reveal is delivered only to the challenger.
     await playerB.sendAction(
       ChallengeAction(playerId: playerB.currentSnapshot.playerId),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await waitForTurn(2);
 
     // Player B (challenger) receives reveal; Host A does NOT!
     expect(
@@ -311,10 +320,10 @@ void main() {
         'declaredRank': hostLatest.hand.first.rank.name
       },
     ));
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await waitForTurn(3);
     await playerB
         .sendAction(PassAction(playerId: playerB.currentSnapshot.playerId));
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await waitForTurn(4);
     final result = playerB.currentSnapshot.publicView!;
     expect(result.winnerPlayerId, BluffSessionAuthority.hostPlayerId);
     expect(result.stats.turns, 4);
@@ -323,7 +332,7 @@ void main() {
     expect(playerB.currentSnapshot.privateView!.publicView.durationMs,
         result.durationMs);
     authority.startGame(random: Random(33));
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await waitForTurn(0);
     expect(playerB.currentSnapshot.publicView!.stats.turns, 0);
     expect(playerB.currentSnapshot.publicView!.durationMs, isNull);
   });

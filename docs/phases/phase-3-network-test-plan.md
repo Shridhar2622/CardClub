@@ -39,3 +39,19 @@
    adb -s <phone_serial> reverse tcp:8765 tcp:8765
    ```
 3. **Physical Phone:** Open CardClub → **Join Game** → enter Host IP **`127.0.0.1`**, Port `8765`, and the Room Code.
+
+## Step F automated companion
+
+Run the loopback scenario from apps/cardclub with `flutter test --no-pub test/room_scenario_test.dart`. It starts independent WebSocket guests concurrently, using three and seven guests. In each run the host plays first, then runs a dedicated table for the rematch. A guest plays all cards, the next seat disconnects and returns before passing, all remaining players pass and the test checks the winner. Both games use synthetic hands. A separate networking test sends a duplicate move and checks the version, pile count, hand size and turn count.
+
+To repeat the Android test on an isolated test network, build the standalone entry point from apps/cardclub using the phone's current LAN address and a fresh test-only port, room code and session identifier. Do not distribute this build. Both devices use the same test values.
+
+```powershell
+$port = Get-Random -Minimum 31000 -Maximum 41000
+$code = Get-Random -Minimum 1000 -Maximum 10000
+$id = [guid]::NewGuid().ToString('N')
+$phoneIp = Read-Host 'Host phone IPv4'
+flutter build apk --profile --target-platform android-arm64,android-x64 -t tool/room_playtest.dart --dart-define=ROOM_HOST=$phoneIp --dart-define=ROOM_PORT=$port --dart-define=ROOM_CODE=$code --dart-define=ROOM_ID=$id
+```
+
+Install the profile APK on both test devices. Launch the phone first, then the emulator within 20 seconds. The device owning the configured address hosts. The other opens three client connections. Check for CCRoom PASS on both devices. Restore the standard app by building the same targets with `-t lib/main.dart` and installing on both. This exercises the network and game layers directly. Keep camera, navigation, user gestures and physical radio-loss checks separate.

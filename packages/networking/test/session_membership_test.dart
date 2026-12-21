@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:networking/networking.dart';
@@ -6,6 +7,55 @@ import 'package:shared_models/shared_models.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+      'a repeated WebSocket move resyncs the sender without advancing play twice',
+      () async {
+    final server = await BluffSessionAuthority.start(port: 0);
+    addTearDown(server.close);
+    final wire = await WebSocketTransport.connect(
+        host: InternetAddress.loopbackIPv4.address, port: server.port);
+    addTearDown(wire.close);
+    final joined = wire.incoming.firstWhere((e) => e.type == 'joined');
+    await wire.send(ProtocolEnvelope(
+        type: 'join',
+        seq: 1,
+        sessionId: server.sessionId,
+        playerId: '',
+        payload: {'joinCode': server.joinCode, 'playerName': 'Alex'}));
+    final id = (await joined).playerId;
+    final first = wire.incoming.firstWhere((e) => e.type == 'state_update');
+    server.startGame(random: Random(33));
+    final deal = await first;
+    final hand = BluffPlayerView.fromJson(
+            deal.payload['privateView'] as Map<String, dynamic>)
+        .hand;
+    final card = hand.first;
+    final move = ProtocolEnvelope(
+        type: 'action',
+        seq: 2,
+        sessionId: server.sessionId,
+        playerId: id,
+        payload: {
+          'actionType': 'play_cards',
+          'cardIds': [card.cardId],
+          'declaredRank': card.rank.name
+        });
+    final replies = wire.incoming
+        .where((e) => e.type == 'state_update' || e.type == 'error')
+        .take(2)
+        .toList();
+    await wire.send(move);
+    await wire.send(move);
+    for (final response in await replies.timeout(const Duration(seconds: 5))) {
+      expect(response.type, 'state_update');
+      expect(response.payload['version'], (deal.payload['version'] as int) + 1);
+      final view = BluffPlayerView.fromJson(
+          response.payload['privateView'] as Map<String, dynamic>);
+      expect(view.publicView.stats.turns, 1);
+      expect(view.publicView.pileCount, 1);
+      expect(view.hand, hasLength(hand.length - 1));
+    }
+  });
   test(
       'a lost connection after joined fails without waiting for the lobby timeout',
       () async {
