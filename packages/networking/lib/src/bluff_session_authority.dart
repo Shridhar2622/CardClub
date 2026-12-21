@@ -33,8 +33,6 @@ class _SessionPlayerRecord {
   bool connected = false;
   int lastClientSeq = 0;
   GameTransport? transport;
-  StreamSubscription<ProtocolEnvelope>? incomingSub;
-  StreamSubscription<bool>? connSub;
 }
 
 /// Authoritative server owning the canonical lobby and [BluffState].
@@ -120,9 +118,9 @@ class BluffSessionAuthority {
 
   final Map<String, _SessionPlayerRecord> _players =
       <String, _SessionPlayerRecord>{};
-  final List<StreamSubscription<dynamic>> _allTransportSubs =
-      <StreamSubscription<dynamic>>[];
-
+  final _subscriptions =
+      Map<GameTransport, List<StreamSubscription<dynamic>>>.identity();
+  bool _closed = false;
   final StreamController<LobbySnapshot> _lobbyController =
       StreamController<LobbySnapshot>.broadcast();
 
@@ -169,8 +167,8 @@ class BluffSessionAuthority {
   /// Attaches a [LoopbackTransport] for the host's local UI client.
   void attachHostLoopback(GameTransport serverSideTransport) {
     final host = _players[hostPlayerId]!;
-    unawaited(host.incomingSub?.cancel());
-    unawaited(host.connSub?.cancel());
+    if (identical(host.transport, serverSideTransport)) return;
+    if (host.transport case final previous?) unawaited(_release(previous));
     host.transport = serverSideTransport;
     host.connected = true;
     _bindTransportListeners(serverSideTransport, initialPlayerId: hostPlayerId);
@@ -185,52 +183,94 @@ class BluffSessionAuthority {
     GameTransport transport, {
     String? initialPlayerId,
   }) {
+    if (_closed) {
+      unawaited(transport.close());
+      return;
+    }
+    if (_subscriptions.containsKey(transport)) return;
     String? boundPlayerId = initialPlayerId;
-
-    // ignore: cancel_subscriptions
-    late final StreamSubscription<ProtocolEnvelope> incomingSub;
-    // ignore: cancel_subscriptions
-    late final StreamSubscription<bool> connSub;
-
-    incomingSub = transport.incoming.listen((envelope) {
-      switch (envelope.type) {
-        case 'join':
+    final listeners = _subscriptions[transport] = [];
+    listeners.add(transport.incoming.listen((envelope) {
+      if (!_subscriptions.containsKey(transport)) return;
+      final record = _players[boundPlayerId];
+      final ownsSeat = record != null &&
+          record.connected &&
+          identical(record.transport, transport);
+      if (envelope.type == 'join') {
+        if (ownsSeat) {
+          // Re-send this connection's snapshot without changing membership.
+          _sendJoined(record, rejoined: true);
+          _sendLobbyTo(record, currentLobby.toPayloadJson());
+          _sendMatchTo(record);
+        } else if (boundPlayerId == null) {
           boundPlayerId = _handleJoin(transport, envelope);
-        case 'leave':
-          _handleLeave(boundPlayerId);
-        case 'action':
-          _handleAction(transport, boundPlayerId, envelope);
-        default:
-          _sendError(
-            transport,
-            seq: envelope.seq,
-            playerId: boundPlayerId ?? envelope.playerId,
-            code: 'UNKNOWN_TYPE',
-            message: 'Unsupported message type: ${envelope.type}',
-          );
-      }
-    });
-
-    connSub = transport.connectionChanges.listen((isConnected) {
-      if (!isConnected && boundPlayerId != null) {
-        final record = _players[boundPlayerId];
-        if (record != null && identical(record.transport, transport)) {
-          record.connected = false;
-          record.transport = null;
-          _lobbyVersion++;
-          _broadcastLobby();
         }
+        return;
       }
-    });
+      if (!ownsSeat ||
+          envelope.sessionId != sessionId ||
+          envelope.playerId != record.playerId) {
+        _sendError(transport,
+            seq: envelope.seq,
+            playerId: envelope.playerId,
+            code: 'UNAUTHORIZED',
+            message: 'Must join session before sending actions.');
+        return;
+      }
+      switch (envelope.type) {
+        case 'leave':
+          _handleLeave(record.playerId);
+          if (!record.isHost) unawaited(_release(transport));
+        case 'action':
+          _handleAction(transport, record, envelope);
+        default:
+          _sendError(transport,
+              seq: envelope.seq,
+              playerId: record.playerId,
+              code: 'UNKNOWN_TYPE',
+              message: 'Unsupported message type: ${envelope.type}');
+      }
+    }));
+    listeners.add(transport.connectionChanges.listen((connected) {
+      if (connected) return;
+      final record = _players[boundPlayerId];
+      if (record != null && identical(record.transport, transport)) {
+        record.connected = false;
+        record.transport = null;
+        _lobbyVersion++;
+        _broadcastLobby();
+      }
+      unawaited(_release(transport));
+    }));
+  }
 
-    _allTransportSubs
-      ..add(incomingSub)
-      ..add(connSub);
+  Future<void> _release(GameTransport transport) async {
+    final listeners = _subscriptions.remove(transport);
+    if (listeners == null) return;
+    await Future.wait(listeners.map((sub) => sub.cancel()));
+    await transport.close();
+  }
 
-    if (boundPlayerId != null) {
-      final record = _players[boundPlayerId]!;
-      record.incomingSub = incomingSub;
-      record.connSub = connSub;
+  void _sendJoined(_SessionPlayerRecord record, {required bool rejoined}) {
+    _sendTo(
+        record.transport!,
+        ProtocolEnvelope(
+          type: 'joined',
+          seq: ++_serverSeq,
+          sessionId: sessionId,
+          playerId: record.playerId,
+          payload: {
+            'reconnectToken': record.reconnectToken,
+            'rejoined': rejoined
+          },
+        ));
+  }
+
+  void _sendMatchTo(_SessionPlayerRecord record) {
+    _sendConfigTo(record.transport!);
+    if (_gameStarted && _gameState != null) {
+      _sendStartTo(record.transport!);
+      _sendStateToRecord(record);
     }
   }
 
@@ -244,7 +284,9 @@ class BluffSessionAuthority {
         reconnectToken.isNotEmpty &&
         requestedPlayerId.isNotEmpty) {
       final existing = _players[requestedPlayerId];
-      if (existing == null || existing.reconnectToken != reconnectToken) {
+      if (existing == null ||
+          existing.isHost ||
+          existing.reconnectToken != reconnectToken) {
         _sendError(
           transport,
           seq: envelope.seq,
@@ -257,31 +299,15 @@ class BluffSessionAuthority {
 
       if (existing.transport != null &&
           !identical(existing.transport, transport)) {
-        unawaited(existing.transport!.close());
+        unawaited(_release(existing.transport!));
       }
       existing.transport = transport;
       existing.connected = true;
       _lobbyVersion++;
 
-      _sendTo(
-        transport,
-        ProtocolEnvelope(
-          type: 'joined',
-          seq: ++_serverSeq,
-          sessionId: sessionId,
-          playerId: existing.playerId,
-          payload: <String, dynamic>{
-            'reconnectToken': existing.reconnectToken,
-            'rejoined': true,
-          },
-        ),
-      );
+      _sendJoined(existing, rejoined: true);
       _broadcastLobby();
-      _sendConfigTo(transport);
-      if (_gameStarted && _gameState != null) {
-        _sendStartTo(transport);
-        _sendStateToRecord(existing);
-      }
+      _sendMatchTo(existing);
       return existing.playerId;
     }
 
@@ -326,21 +352,9 @@ class BluffSessionAuthority {
     _players[playerId] = record;
     _lobbyVersion++;
 
-    _sendTo(
-      transport,
-      ProtocolEnvelope(
-        type: 'joined',
-        seq: ++_serverSeq,
-        sessionId: sessionId,
-        playerId: playerId,
-        payload: <String, dynamic>{
-          'reconnectToken': token,
-          'rejoined': false,
-        },
-      ),
-    );
+    _sendJoined(record, rejoined: false);
     _broadcastLobby();
-    _sendConfigTo(transport);
+    _sendMatchTo(record);
     return playerId;
   }
 
@@ -350,8 +364,6 @@ class BluffSessionAuthority {
     if (record == null) return;
 
     if (!_gameStarted) {
-      unawaited(record.incomingSub?.cancel());
-      unawaited(record.connSub?.cancel());
       _players.remove(playerId);
     } else {
       record.connected = false;
@@ -458,22 +470,10 @@ class BluffSessionAuthority {
 
   void _handleAction(
     GameTransport transport,
-    String? boundPlayerId,
+    _SessionPlayerRecord record,
     ProtocolEnvelope envelope,
   ) {
-    final playerId = boundPlayerId ?? envelope.playerId;
-    final record = _players[playerId];
-    if (record == null || envelope.sessionId != sessionId) {
-      _sendError(
-        transport,
-        seq: envelope.seq,
-        playerId: playerId,
-        code: 'UNAUTHORIZED',
-        message: 'Must join session before sending actions.',
-      );
-      return;
-    }
-
+    final playerId = record.playerId;
     final state = _gameState;
     if (!_gameStarted || state == null) {
       _sendError(
@@ -575,18 +575,21 @@ class BluffSessionAuthority {
     for (final record in _players.values) {
       final t = record.transport;
       if (record.connected && t != null) {
-        _sendTo(
-          t,
-          ProtocolEnvelope(
-            type: 'lobby_update',
-            seq: ++_serverSeq,
-            sessionId: sessionId,
-            playerId: record.playerId,
-            payload: payload,
-          ),
-        );
+        _sendLobbyTo(record, payload);
       }
     }
+  }
+
+  void _sendLobbyTo(_SessionPlayerRecord record, Map<String, dynamic> payload) {
+    _sendTo(
+        record.transport!,
+        ProtocolEnvelope(
+          type: 'lobby_update',
+          seq: ++_serverSeq,
+          sessionId: sessionId,
+          playerId: record.playerId,
+          payload: payload,
+        ));
   }
 
   void _sendConfigTo(GameTransport transport) {
@@ -721,13 +724,9 @@ class BluffSessionAuthority {
 
   /// Closes all transports and shuts down the HTTP/WebSocket server.
   Future<void> close() async {
-    for (final sub in _allTransportSubs) {
-      await sub.cancel();
-    }
-    _allTransportSubs.clear();
-    for (final record in _players.values) {
-      await record.transport?.close();
-    }
+    if (_closed) return;
+    _closed = true;
+    await Future.wait(_subscriptions.keys.toList().map(_release));
     _players.clear();
     await _httpServer?.close(force: true);
     await _lobbyController.close();

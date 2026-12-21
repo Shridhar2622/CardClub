@@ -249,3 +249,8 @@ Median of the three warm per-run 95th percentiles in milliseconds. Over counts f
 ### Opening fan follow-up
 Initialize the scroll position and first-frame geometry together. An even-length fan uses the earlier middle slot, matching the supplied ten-rank example. Short hands remain centered. A new deal resets the fan, ordinary turn changes keep the swipe position.
 43 Flutter and 53 Dart tests passed. Both analyzers clean. Phone check pending for the opening hand and rematch.
+
+## Step F - 3F.1
+Repeated joins replay the existing seat. Only its current connection can act or leave. Replaced and disconnected transports release their subscriptions. A public-only rematch snapshot clears the previous private hand. A player who missed the deal sees the public table until dealt in again. Documented v1 behavior without changing the wire format.
+Four membership regressions failed before the fix and passed afterward. Added a public-only UI check. 57 Dart and 44 Flutter tests passed, both analyzers clean.
+Manual checks pending. Drop one phone before rematch, start with remaining players, then reconnect it. Verify the old hand is gone and the next deal restores its hand. No game-rule changes.

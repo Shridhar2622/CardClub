@@ -1,7 +1,7 @@
 # CardClub Phases
 
 - **Current Phase:** Phase 3 — Bluff Game UI & Multiplayer Integration
-- **Current Status:** Awaiting sign-off. Step E measured on realme RMX3761. Manual multiplayer verification pending.
+- **Current Status:** Step F in progress. 3F.1 complete. 3F.2 next. Manual multiplayer verification pending.
 
 ## Phase Tracker
 
@@ -10,7 +10,7 @@
 | **0** | Foundation | Repo scaffold, pub workspace, 4 packages, empty app, CI, `AGENTS.md`, ADR-0001, `protocol.md` v1 draft, `PHASES.md` | `dart analyze` and `flutter test` pass in CI on an empty skeleton; docs reviewed by user | Done |
 | **1** | Network spike **[MANUAL]** | Prove local connectivity with throwaway-quality code | 3 Android phones on a phone hotspot: 1 authority + QR, all join by QR, two-way messages, dropped phone rejoins; findings written | Done |
 | **2** | Card & game engine | `card_engine` (deck, shuffle, deal) and complete Bluff game in `game_engine`, no UI/networking | Full simulated Bluff game passes in automated tests; hidden-info tests pass; seeded runs reproducible | Done |
-| **3** | Bluff game UI & integration | Steps A–E cover lobby, transport, synchronized Bluff, private hand, Master Table, bots, spectating and results | **[MANUAL]** Full game and rematch between Android emulator and physical phone | Awaiting sign-off |
+| **3** | Bluff game UI & integration | Steps A–F cover lobby, transport, synchronized Bluff, private hand, Master Table, bots, spectating and results | **[MANUAL]** Full game and rematch between Android emulator and physical phone | In progress |
 | **4** | Session layer **[MANUAL]** | Lobby, join flow, protocol v1, both transports, reconnect/resume, SQLite save/restore, foreground service | Automated integration tests + **[MANUAL]** real-phone test: drop/rejoin mid-game; host killed & resumed | Not started |
 | **4** | Hand view UI **[MANUAL]** | Card fan, sorting, selecting, playing, animations | Feels like real cards on user's phone; user signs off on feel | Not started |
 | **5** | Table view UI **[MANUAL]** | Public-state renderer: Mode 1 split layout (configurable ratio) and Mode 2 full-screen layout | Both modes playable end-to-end on real phones | Not started |
@@ -20,5 +20,7 @@
 | **9+** | Expansion | Free Table, Windows/laptop table, iOS player, browser client, regional/more games (planned separately) | Defined per phase | Not started |
 
 ## Parked
+
+- Phase 4 session layer — Evaluate opt-in local room discovery on shared Wi-Fi and hotspots. Keep QR and manual fallback. Test multiple hosts and networks that block peer discovery. Pair with automatic seat recovery after transient disconnects.
 
 - **V1 Card Appearance & Themes (Phase 4 — Hand View UI):** Two built-in card themes — *Classic Light* (white face, red Hearts/Diamonds, black Spades/Clubs, traditional face-card artwork) and *Classic Dark* (black face, red Hearts/Diamonds, white Spades/Clubs, matching dark card-back). Reusable, theme-based card renderer with dynamically rendered number cards and replaceable face-card artwork; card identity in the engine stays independent of visual appearance.

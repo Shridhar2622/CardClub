@@ -51,6 +51,8 @@ Sent when connecting for the first time or reconnecting with a stored token.
 ### `joined` (Authority → Client)
 Confirms join/rejoin, returns the authoritative `sessionId`, assigned `playerId`, and `reconnectToken`.
 
+One registered connection owns one seat. Repeating `join` on that connection resends the same identity and current snapshots without adding a seat or incrementing the lobby version. A successful reconnect replaces the previous connection. The host seat is reserved for the local loopback. Only the current connection with matching player and session IDs may send `action` or `leave`.
+
 ```json
 {
   "v": 1,
@@ -126,7 +128,7 @@ Signals connected clients to transition from the Waiting Lobby to the Bluff game
 ```
 
 ### `state_update` (Authority → Per-Client)
-Pushes a full projected snapshot to a single client (`publicView()` + `viewFor(playerId)` for players, or `publicView()` only for a Mode 2 dedicated host). Never contains another player's private hand.
+Pushes a full projected snapshot to a single client. Players receive `publicView()` and their own `viewFor(playerId)`. Dedicated hosts and returning players who missed the current deal receive only the public view. A null `privateView` clears any previous hand. The snapshot never contains another player's private hand.
 
 ```json
 {

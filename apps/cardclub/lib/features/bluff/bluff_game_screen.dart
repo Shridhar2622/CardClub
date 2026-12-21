@@ -220,7 +220,9 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
     final HostingMode mode;
     if (session.isHost && hostPlays) {
       mode = HostingMode.mode1HostPlays;
-    } else if (session.isHost && !hostPlays) {
+    } else if (session.isHost || snapshot.privateView == null) {
+      // A returning player may have missed the deal for this rematch.
+      // Show only the public table until the authority deals them in.
       mode = HostingMode.mode2DedicatedTable;
     } else {
       mode = HostingMode.mode3PlayerDevice;

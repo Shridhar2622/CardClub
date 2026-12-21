@@ -44,7 +44,42 @@ BluffState _sampleState() {
   );
 }
 
+class _ReturningSession extends SessionController {
+  @override
+  SessionUiState build() => SessionUiState(
+    snapshot: BluffClientSnapshot(
+      connected: true,
+      sessionId: 'room',
+      playerId: 'away',
+      reconnectToken: 'token',
+      lobby: null,
+      config: const BluffSessionConfig(),
+      gameStarted: true,
+      publicView: _sampleState().publicView(),
+      privateView: null,
+      gameLog: const [],
+    ),
+  );
+}
+
 void main() {
+  testWidgets('a returning player without a seat sees only the public table', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionControllerProvider.overrideWith(_ReturningSession.new),
+        ],
+        child: const MaterialApp(home: BluffGameScreen(isMultiplayer: true)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MasterTableView), findsOneWidget);
+    expect(find.byType(HandView), findsNothing);
+    expect(find.byTooltip('Hide hand'), findsNothing);
+    expect(find.text('Play'), findsNothing);
+  });
   testWidgets(
     'new deal centers the eights immediately and keeps a swipe until redeal',
     (tester) async {

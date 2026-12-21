@@ -103,6 +103,7 @@ class BluffClientSnapshot {
     List<String>? gameLog,
     List<ConnectionDiagnosticEntry>? diagnostics,
     String? errorMessage,
+    bool clearPrivateView = false,
     bool clearError = false,
   }) {
     return BluffClientSnapshot(
@@ -114,7 +115,7 @@ class BluffClientSnapshot {
       config: config ?? this.config,
       gameStarted: gameStarted ?? this.gameStarted,
       publicView: publicView ?? this.publicView,
-      privateView: privateView ?? this.privateView,
+      privateView: clearPrivateView ? null : privateView ?? this.privateView,
       gameLog: gameLog ?? this.gameLog,
       diagnostics: diagnostics ?? this.diagnostics,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -339,6 +340,7 @@ class BluffSessionClient {
                 publicView: rawPublic != null
                     ? BluffPublicView.fromJson(rawPublic)
                     : _snapshot.publicView,
+                clearPrivateView: rawPrivate == null,
                 privateView: rawPrivate != null
                     ? BluffPlayerView.fromJson(rawPrivate)
                     : null,
