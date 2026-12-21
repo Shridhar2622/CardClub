@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
+import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/bot_setup_screen.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
@@ -14,7 +14,6 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  unawaited(CardSpriteAtlas.instance.preloadAll());
   runApp(const ProviderScope(child: CardClubApp()));
 }
 
@@ -60,7 +59,7 @@ class CardClubHomeScreen extends StatelessWidget {
                   Navigator.of(ctx).pop();
                   unawaited(
                     Navigator.of(context).push(
-                      MaterialPageRoute<void>(
+                      BluffRoute(
                         builder: (_) => const CreateBluffGameScreen(),
                       ),
                     ),
@@ -151,7 +150,7 @@ class CardClubHomeScreen extends StatelessWidget {
                   onPressed: () {
                     unawaited(
                       Navigator.of(context).push(
-                        MaterialPageRoute<void>(
+                        BluffRoute(
                           builder: (_) => const HostLobbyScreen(),
                         ),
                       ),
@@ -173,7 +172,7 @@ class CardClubHomeScreen extends StatelessWidget {
                   onPressed: () {
                     unawaited(
                       Navigator.of(context).push(
-                        MaterialPageRoute<void>(
+                        BluffRoute(
                           builder: (_) => const JoinGameScreen(),
                         ),
                       ),
@@ -195,7 +194,7 @@ class CardClubHomeScreen extends StatelessWidget {
                   onPressed: () {
                     unawaited(
                       Navigator.of(context).push(
-                        MaterialPageRoute<void>(
+                        BluffRoute(
                           builder: (_) => const BotSetupScreen(),
                         ),
                       ),

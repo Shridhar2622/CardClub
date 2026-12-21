@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/waiting_lobby_screen.dart';
@@ -167,7 +168,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
 
     unawaited(
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(builder: (_) => const WaitingLobbyScreen()),
+        BluffRoute(builder: (_) => const WaitingLobbyScreen()),
       ),
     );
   }

@@ -111,10 +111,11 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
       _sheet = cached;
       return;
     }
+    final suit = widget.card.suit;
     _sheet = null;
     unawaited(
-      CardSpriteAtlas.instance.loadSheet(widget.card.suit).then((img) {
-        if (!mounted) return;
+      CardSpriteAtlas.instance.loadSheet(suit).then((img) {
+        if (!mounted || widget.card.suit != suit) return;
         setState(() {
           _sheet = img;
           _loadFailed = img == null;

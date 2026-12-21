@@ -133,3 +133,12 @@ Keep the existing Host Game, QR and manual join screens, both host roles, rules,
 - [x] 3F.2 Handle start and navigation races. Check the current snapshot when entering the waiting room as well as later updates. Navigate once when ready. Stay on configuration if start fails. Route Android Back through existing multiplayer cleanup. Cancel pending host or join work on exit and ignore stale callbacks.
 - [x] 3F.3 Make QR joining predictable. Clear stale selected addresses, skip unchanged interface updates and pause lobby refresh while playing. Validate scanned session identity against the host response. Bound total join time, remove redundant TCP probing where diagnostics allow, keep manual fallback and distinguish a wrong code from a network failure. Preserve the existing protocol.
 - [x] 3F.4 Exercise simultaneous joins, immediate start, disconnect, in-memory reconnect, private hands, duplicate actions, rematch and clean room closure with multiple WebSocket clients and both host roles. Run all tests and analyzers. Follow phase-3-network-test-plan.md over actual hotspot and shared Wi-Fi, recording unavailable device checks separately.
+
+## Step G — Card memory and loading
+
+Preserve card artwork, dimensions, gestures, privacy, rules and animation timing. Keep the existing navigation and avoid adding loading screens.
+
+- [x] OPT.1 Record baseline source rectangles and pixel checks for 52 faces and 13 backs. Remove only unused outer rows from decoded sheets, retaining sampling margins and native resolution. Adjust source offsets and compare pixel output at hand and table sizes. Measure decoded bytes before and after.
+- [x] OPT.2 Move face preloading from app launch to Bluff setup. Warm required sheets before first use across bot, host and join paths. Keep back previews available independently. Share pending loads, handle retries, reuse images across rematches and release unused images safely after the last consumer exits. Test rapid exit and re-entry.
+- [x] Verify with Dart and Flutter analysis and all tests.
+- [ ] Compare cold first deal, scrolling, privacy, collection, rematch and memory after exit on the same phone in profile mode. Record unavailable checks and any regressions in the phase report. Retain earlier preloading if deferring it causes visible delay or missing artwork.

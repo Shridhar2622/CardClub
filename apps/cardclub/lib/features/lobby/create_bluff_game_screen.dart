@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
@@ -63,7 +64,7 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
       _starting = true;
       unawaited(
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute<void>(
+          BluffRoute(
             builder: (_) => const BluffGameScreen(isMultiplayer: true),
           ),
         ),
@@ -95,7 +96,7 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
         );
     unawaited(
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
+        BluffRoute(
           builder: (_) => const BluffGameScreen(isMultiplayer: false),
         ),
       ),

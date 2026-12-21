@@ -20,6 +20,11 @@ List<PlayingCard> _sampleGroupedHand() => <PlayingCard>[
   _card('7b', Suit.clubs, Rank.seven),
 ];
 
+Finder badgeText(String text) => find.descendant(
+  of: find.byType(CardQuantityBadge),
+  matching: find.text(text),
+);
+
 void main() {
   group('CurvedHandSurface pure grouping & layout', () {
     test('groups by rank, preserves unique cardIds, and caps at 13 groups', () {
@@ -297,7 +302,7 @@ void main() {
 
         // Initially 5 rank stacks, badges: 2 (three), 2 (seven), 3 (queen), 2 (king).
         expect(find.byType(PlayingCardWidget), findsNWidgets(5));
-        expect(find.text('3'), findsOneWidget);
+        expect(badgeText('3'), findsOneWidget);
         expect(find.text('Clear'), findsNothing);
 
         final badge = tester.getCenter(
@@ -311,7 +316,7 @@ void main() {
 
         expect(find.text('3/3'), findsOneWidget);
         expect(selected, <String>{'q1', 'q2', 'q3'});
-        expect(find.text('3'), findsNothing);
+        expect(badgeText('3'), findsNothing);
         expect(find.text('Clear'), findsOneWidget);
         expect(find.byType(PlayingCardWidget), findsNWidgets(8));
 
@@ -340,7 +345,7 @@ void main() {
         expect(selected, {'q1', 'q3', 'k1', 'k2'});
         await tester.tap(find.text('Clear'));
         await tester.pumpAndSettle();
-        expect(find.text('3'), findsOneWidget);
+        expect(badgeText('3'), findsOneWidget);
         expect(find.text('Clear'), findsNothing);
 
         // Multi-rank selection: tap Ace (single card) and King stack (2 cards).
@@ -396,7 +401,7 @@ void main() {
         );
 
         // 13 rank stacks with badge '8' on each.
-        expect(find.text('8'), findsNWidgets(13));
+        expect(badgeText('8'), findsNWidgets(13));
 
         // Rapidly tap exposed left strip of first stack, tap Clear mid-flight, then tap again.
         final firstLeftStrip =

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
@@ -68,7 +69,7 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
   void _openConfig() {
     unawaited(
       Navigator.of(context).push(
-        MaterialPageRoute<void>(
+        BluffRoute(
           builder: (_) => const CreateBluffGameScreen(isMultiplayer: true),
         ),
       ),

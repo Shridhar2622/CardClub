@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/bot_match_runner.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
@@ -80,7 +81,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
 
     unawaited(
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
+        BluffRoute(
           builder: (_) => const BluffGameScreen(isBotMode: true),
         ),
       ),
@@ -91,7 +92,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
     ref.read(botMatchProvider.notifier).loadDebugScenario(scenario);
     unawaited(
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
+        BluffRoute(
           builder: (_) => const BluffGameScreen(isBotMode: true),
         ),
       ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bot_match_runner.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
@@ -314,7 +315,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
       onLeaveOrNewGame: () {
         unawaited(
           Navigator.of(context).pushReplacement(
-            MaterialPageRoute<void>(
+            BluffRoute(
               builder: (_) => const CreateBluffGameScreen(isMultiplayer: false),
             ),
           ),

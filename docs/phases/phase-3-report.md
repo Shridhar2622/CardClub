@@ -272,3 +272,10 @@ Physical checks pending. Compare joining on hotspot and Wi-Fi, rescan after chan
 - The scripted run uses the real authority, WebSockets and loopback with synthetic players. It bypasses camera and screen interaction. Reconnection was an intentional client disconnect, not a radio failure. No second physical phone or separate shared router was tested.
 - One existing challenge test read the state before delivery under load. Changed its fixed delays to waits for the expected authoritative turn. Final results were 60 Dart tests and 53 Flutter tests passing, both analyzers clean. No production logic, protocol or architecture changes in this unit.
 - Manual sign-off remains open. Scan the room QR between physical phones, start immediately, play and rematch using the normal UI. Repeat on a phone hotspot and a shared router. Check the disconnect notice and manual reconnect after disabling and restoring Wi-Fi.
+
+## Step G — Card memory and loading
+
+- OPT.1 retains rows 208 through 511 of the five original sheets at native resolution. Estimated steady RGBA storage for all sheets drops from 30.0 to 12.6 MiB. This excludes graphics overhead and temporary full decodes. Original assets and APK art size are unchanged.
+- OPT.2 starts sequential warmup on entry to a Bluff route. On-demand loads share pending requests. Overlapping routes retain images until the final route is disposed. Stale decodes cannot replace a new cache. No rules, network, animation timing or navigation flow changes.
+- All 60 Dart and 56 Flutter tests passed. Both analyzers were clean. Native retained pixels matched exactly for all sheets. At widths 42 and 120 the 52 faces and 13 backs differed by at most one channel level out of 255 after filtering. Badge tests now count only quantity labels, excluding fallback rank text.
+- No plan deviation or architecture change. No Android device was connected. Compare profile runs on the same phone for home memory, cold bot and multiplayer deals, scrolling, privacy, collection, rematch and memory after returning home. Check for placeholders or first-deal delay from the extra crop work. Peak RAM and frame timing remain unverified.

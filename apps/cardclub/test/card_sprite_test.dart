@@ -32,8 +32,8 @@ void main() {
       double? prevRight;
       for (final rank in Rank.values) {
         final rect = CardSpriteAtlas.sourceRectForRank(rank);
-        expect(rect.top, equals(215.0));
-        expect(rect.bottom, equals(506.0));
+        expect(rect.top, equals(7.0));
+        expect(rect.bottom, equals(298.0));
         expect(rect.width, greaterThan(150.0));
         expect(rect.width, lessThan(170.0));
         expect(rect.left, greaterThanOrEqualTo(23.5));
@@ -57,7 +57,7 @@ void main() {
     },
   );
 
-  testWidgets('CardSpriteAtlas loads, caches, and decodes 2172x724 sheets', (
+  testWidgets('CardSpriteAtlas loads, caches, and decodes 2172x304 sheets', (
     WidgetTester tester,
   ) async {
     await tester.runAsync(() async {
@@ -69,7 +69,7 @@ void main() {
         expect(first, isNotNull);
         expect(identical(first, second), isTrue);
         expect(first!.width, equals(2172));
-        expect(first.height, equals(724));
+        expect(first.height, equals(304));
       }
     });
   });
