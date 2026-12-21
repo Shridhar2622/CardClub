@@ -144,8 +144,16 @@ class WebSocketTransport implements GameTransport {
   }) async {
     // Closed by WebSocketTransport.close().
     // ignore: close_sinks
-    final socket = await WebSocket.connect('ws://$host:$port').timeout(timeout);
-    return WebSocketTransport.fromSocket(socket);
+    final pending = WebSocket.connect('ws://$host:$port');
+    try {
+      return WebSocketTransport.fromSocket(await pending.timeout(timeout));
+    } on TimeoutException {
+      // Future.timeout does not cancel an in-progress WebSocket upgrade.
+      unawaited(pending.then<void>((lateSocket) async {
+        await lateSocket.close();
+      }).catchError((Object _) {}));
+      rethrow;
+    }
   }
 
   final WebSocket _socket;

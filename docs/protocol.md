@@ -31,6 +31,8 @@ All messages between clients (Hand/Table views) and the Authority use this JSON 
 ## 2. Message Types
 
 ### `join` (Client → Authority)
+QR joins send the scanned room identifier in the existing v1 `sessionId` field. Manual first joins may leave it empty. The authority rejects a nonempty mismatched identifier with `SESSION_MISMATCH` before assigning a seat. QR clients check the response identifier before accepting snapshots and can try another advertised address if a different room answers. A wrong code from the expected room stops retries. No new envelope fields are required.
+
 Sent when connecting for the first time or reconnecting with a stored token.
 
 ```json

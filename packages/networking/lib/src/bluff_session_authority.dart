@@ -275,6 +275,14 @@ class BluffSessionAuthority {
   }
 
   String? _handleJoin(GameTransport transport, ProtocolEnvelope envelope) {
+    if (envelope.sessionId.isNotEmpty && envelope.sessionId != sessionId) {
+      _sendError(transport,
+          seq: envelope.seq,
+          playerId: envelope.playerId,
+          code: 'SESSION_MISMATCH',
+          message: 'Room changed. Scan the current QR code.');
+      return null;
+    }
     final payload = envelope.payload;
     final reconnectToken = payload['reconnectToken'] as String?;
     final requestedPlayerId = envelope.playerId;

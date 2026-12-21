@@ -69,12 +69,17 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
       final rawIps = decoded['ips'] as List<dynamic>? ?? const <dynamic>[];
       final qrIps = rawIps.whereType<String>().toList(growable: false);
       final code = (decoded['joinCode'] as String? ?? '').trim();
-      final port = (decoded['port'] as num?)?.toInt() ?? 8765;
-      if (ip.isEmpty || code.length != 4) {
+      final port = decoded['port'] as int?;
+      final room = (decoded['sessionId'] as String? ?? '').trim();
+      if (decoded['v'] != 1 ||
+          room.isEmpty ||
+          port == null ||
+          port < 1 ||
+          port > 65535 ||
+          ip.isEmpty ||
+          !RegExp(r'^\d{4}$').hasMatch(code)) {
         throw const FormatException('Incomplete room details in QR code.');
       }
-      final gatewayIp = await discoverHotspotGatewayIp();
-      if (!mounted || _leaving) return;
       _ipController.text = ip;
       _portController.text = '$port';
       _codeController.text = code;
@@ -82,7 +87,8 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
         hostIp: ip,
         joinCode: code,
         port: port,
-        fallbackIps: <String>[...qrIps, ?gatewayIp],
+        expectedSessionId: room,
+        fallbackIps: qrIps,
       );
     } on Object {
       if (!mounted || _leaving) return;
@@ -112,16 +118,13 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
       return;
     }
 
-    final port = int.tryParse(_portController.text.trim()) ?? 8765;
-    final gatewayIp = await discoverHotspotGatewayIp();
-    if (!mounted || _leaving) return;
+    final port = int.tryParse(_portController.text.trim());
+    if (port == null || port < 1 || port > 65535) {
+      setState(() => _validationError = 'Enter the port shown by the host.');
+      return;
+    }
     setState(() => _validationError = null);
-    await _connectAndEnter(
-      hostIp: ip,
-      joinCode: code,
-      port: port,
-      fallbackIps: <String>[?gatewayIp],
-    );
+    await _connectAndEnter(hostIp: ip, joinCode: code, port: port);
   }
 
   Future<void> _detectGatewayIp() async {
@@ -140,6 +143,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
   }
 
   Future<void> _connectAndEnter({
+    String? expectedSessionId,
     required String hostIp,
     required String joinCode,
     required int port,
@@ -151,6 +155,8 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
     final ok = await ref
         .read(sessionControllerProvider.notifier)
         .joinRemote(
+          expectedSessionId: expectedSessionId,
+          useGateway: true,
           playerName: name,
           hostIp: hostIp,
           joinCode: joinCode,

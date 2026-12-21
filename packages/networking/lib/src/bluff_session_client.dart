@@ -5,6 +5,13 @@ import 'package:game_engine/game_engine.dart';
 import 'package:networking/src/game_transport.dart';
 import 'package:shared_models/shared_models.dart';
 
+/// An address answered for a different room than the scanned QR.
+class RoomMismatchException implements Exception {
+  const RoomMismatchException();
+  @override
+  String toString() => 'Room changed. Scan the current QR code.';
+}
+
 /// Diagnostic stages for connection & join lifecycle.
 enum ConnectionStage {
   hostDiscovery,
@@ -190,11 +197,14 @@ class BluffSessionClient {
   /// and completes once `joined` is confirmed.
   Future<void> connect({
     GameTransport? transport,
+    String? expectedSessionId,
     String? playerId,
     String? reconnectToken,
     Duration timeout = const Duration(seconds: 5),
   }) async {
     final attempt = ++_attempt;
+    final clock = Stopwatch()..start();
+    final expected = expectedSessionId ?? _snapshot.sessionId;
     await _detachTransport();
     if (attempt != _attempt || _snapshotController.isClosed) {
       await transport?.close();
@@ -227,30 +237,8 @@ class BluffSessionClient {
       recordDiag(
         ConnectionStage.hostDiscovery,
         targetHost.isNotEmpty,
-        'Target ws://$targetHost:$port (code: $joinCode)',
+        'Target ws://$targetHost:$port',
       );
-
-      try {
-        final probe = await Socket.connect(
-          targetHost,
-          port,
-          timeout: timeout,
-        );
-        await probe.close();
-        if (attempt != _attempt) throw StateError('Join cancelled.');
-        recordDiag(
-          ConnectionStage.tcpConnect,
-          true,
-          'TCP reachable at $targetHost:$port',
-        );
-      } on Object catch (e) {
-        recordDiag(
-          ConnectionStage.tcpConnect,
-          false,
-          'TCP connect failed: $e',
-        );
-        rethrow;
-      }
 
       try {
         resolvedTransport = await WebSocketTransport.connect(
@@ -258,11 +246,20 @@ class BluffSessionClient {
           port: port,
           timeout: timeout,
         );
+        // A successful upgrade confirms TCP without a second connection.
+        recordDiag(
+          ConnectionStage.tcpConnect,
+          true,
+          'TCP reachable at $targetHost:$port',
+        );
         recordDiag(
           ConnectionStage.webSocketHandshake,
           true,
           'WebSocket upgraded at ws://$targetHost:$port',
         );
+      } on SocketException catch (e) {
+        recordDiag(ConnectionStage.tcpConnect, false, 'TCP connect failed: $e');
+        rethrow;
       } on Object catch (e) {
         recordDiag(
           ConnectionStage.webSocketHandshake,
@@ -281,8 +278,15 @@ class BluffSessionClient {
     final ready = _joining = Completer<String?>();
     var joined = false;
     var receivedLobby = false;
+    var wrongRoom = false;
 
     _incomingSub = resolvedTransport.incoming.listen((envelope) {
+      if (wrongRoom || attempt != _attempt) return;
+      if (expected.isNotEmpty && envelope.sessionId != expected) {
+        wrongRoom = true;
+        if (!ready.isCompleted) ready.complete('Room changed.');
+        return;
+      }
       switch (envelope.type) {
         case 'joined':
           recordDiag(
@@ -384,7 +388,7 @@ class BluffSessionClient {
         ProtocolEnvelope(
           type: 'join',
           seq: _clientSeq,
-          sessionId: _snapshot.sessionId,
+          sessionId: expected,
           playerId: _snapshot.playerId,
           payload: <String, dynamic>{
             'playerName': playerName,
@@ -404,7 +408,11 @@ class BluffSessionClient {
       rethrow;
     }
 
-    final failure = await ready.future.timeout(timeout);
+    final failure = await ready.future.timeout(timeout - clock.elapsed);
+    if (wrongRoom) {
+      await disconnect();
+      throw const RoomMismatchException();
+    }
     if (failure != null) throw StateError(failure);
     if (attempt != _attempt) throw StateError('Join cancelled.');
   }

@@ -49,6 +49,31 @@ class SessionUiState {
   /// Player-facing connection or validation error.
   final String? localError;
 
+  /// Keep a manual choice only while the interface still exists.
+  SessionUiState withHostIps(List<LocalIpCandidate> ips) {
+    if (ips.length == hostIps.length &&
+        ips.indexed.every((entry) {
+          final (i, candidate) = entry;
+          final old = hostIps[i];
+          return old.ip == candidate.ip &&
+              old.interfaceName == candidate.interfaceName &&
+              old.category == candidate.category;
+        })) {
+      return this;
+    }
+    final selected =
+        ips.where((c) => c.ip == selectedHostIp).firstOrNull ??
+        ips.where((c) => c.category == 'hotspot_wifi').firstOrNull ??
+        ips
+            .where((c) => c.category != 'cellular' && c.category != 'vpn')
+            .firstOrNull;
+    return copyWith(
+      hostIps: ips,
+      selectedHostIp: selected?.ip,
+      clearHostIp: selected == null,
+    );
+  }
+
   /// Returns a copy with updated fields.
   SessionUiState copyWith({
     bool? isHost,
@@ -61,12 +86,15 @@ class SessionUiState {
     List<ConnectionDiagnosticEntry>? diagnostics,
     String? localError,
     bool clearError = false,
+    bool clearHostIp = false,
   }) {
     return SessionUiState(
       isHost: isHost ?? this.isHost,
       isBusy: isBusy ?? this.isBusy,
       hostIps: hostIps ?? this.hostIps,
-      selectedHostIp: selectedHostIp ?? this.selectedHostIp,
+      selectedHostIp: clearHostIp
+          ? null
+          : selectedHostIp ?? this.selectedHostIp,
       boundAddress: boundAddress ?? this.boundAddress,
       port: port ?? this.port,
       snapshot: snapshot ?? this.snapshot,
@@ -87,6 +115,7 @@ class SessionController extends Notifier<SessionUiState> {
   BluffSessionClient? _client;
   StreamSubscription<BluffClientSnapshot>? _clientSub;
   int _generation = 0;
+  int _ipScan = 0;
 
   @override
   SessionUiState build() {
@@ -149,13 +178,11 @@ class SessionController extends Notifier<SessionUiState> {
       state = SessionUiState(
         isHost: true,
         isBusy: false,
-        hostIps: ips,
-        selectedHostIp: ips.isNotEmpty ? ips.first.ip : null,
         boundAddress: authority.boundAddress,
         port: authority.port,
         snapshot: client.currentSnapshot,
         diagnostics: client.currentSnapshot.diagnostics,
-      );
+      ).withHostIps(ips);
     } on Object catch (e) {
       if (generation != _generation) return;
       await _cleanup();
@@ -176,24 +203,27 @@ class SessionController extends Notifier<SessionUiState> {
   /// Re-scans local network interfaces (useful if hotspot/client connected
   /// after the Host Lobby was opened).
   Future<void> refreshHostIps() async {
-    if (!state.isHost) return;
+    if (!state.isHost || state.isBusy || state.snapshot?.gameStarted == true) {
+      return;
+    }
     final generation = _generation;
+    final scan = ++_ipScan;
     final ips = await discoverLocalIpCandidates();
-    if (generation != _generation) return;
-    final current = state.selectedHostIp;
-    final stillValid = current != null && ips.any((c) => c.ip == current);
-    state = state.copyWith(
-      hostIps: ips,
-      selectedHostIp: stillValid
-          ? current
-          : (ips.isNotEmpty ? ips.first.ip : null),
-    );
+    if (scan != _ipScan ||
+        generation != _generation ||
+        state.snapshot?.gameStarted == true) {
+      return;
+    }
+    final next = state.withHostIps(ips);
+    if (!identical(next, state)) state = next;
   }
 
   /// Connects to a remote host over WebSocket, optionally trying multiple
   /// [fallbackIps] (e.g. QR candidate list + hotspot gateway IP) if the primary
   /// [hostIp] is unreachable.
   Future<bool> joinRemote({
+    String? expectedSessionId,
+    bool useGateway = false,
     required String playerName,
     required String hostIp,
     required String joinCode,
@@ -206,15 +236,42 @@ class SessionController extends Notifier<SessionUiState> {
     state = SessionUiState(isHost: false, isBusy: true, port: port);
 
     final orderedIps = <String>{
-      if (hostIp.trim().isNotEmpty) hostIp.trim(),
-      ...fallbackIps.map((e) => e.trim()).where((e) => e.isNotEmpty),
-    }.toList(growable: false);
+      for (final raw in [hostIp, ...fallbackIps])
+        if (InternetAddress.tryParse(raw.trim())?.type ==
+            InternetAddressType.IPv4)
+          raw.trim(),
+    }.toList();
+    if (orderedIps.isEmpty) {
+      state = state.copyWith(
+        isBusy: false,
+        localError: 'Enter a valid host IPv4 address.',
+      );
+      return false;
+    }
+    const budget = Duration(seconds: 8);
+    final clock = Stopwatch()..start();
+    final gateway = useGateway
+        ? discoverHotspotGatewayIp().timeout(
+            const Duration(milliseconds: 500),
+            onTimeout: () => null,
+          )
+        : null;
+    var wrongRoom = false;
 
     Object? lastError;
     List<ConnectionDiagnosticEntry> lastDiag =
         const <ConnectionDiagnosticEntry>[];
 
-    for (final candidateIp in orderedIps) {
+    for (var i = 0; i < orderedIps.length; i++) {
+      final remaining = budget - clock.elapsed;
+      if (remaining <= Duration.zero) {
+        lastError = TimeoutException('Join deadline reached');
+        break;
+      }
+      final candidateIp = orderedIps[i];
+      final hasFallback =
+          i + 1 < orderedIps.length || (i == 0 && gateway != null);
+      const probeLimit = Duration(seconds: 2);
       try {
         final client = BluffSessionClient(
           playerName: playerName,
@@ -229,9 +286,10 @@ class SessionController extends Notifier<SessionUiState> {
         });
 
         await client.connect(
-          timeout: orderedIps.length > 1
-              ? const Duration(seconds: 4)
-              : const Duration(seconds: 8),
+          expectedSessionId: expectedSessionId,
+          timeout: hasFallback && remaining > probeLimit
+              ? probeLimit
+              : remaining,
         );
         if (generation != _generation) return false;
         state = state.copyWith(
@@ -248,11 +306,19 @@ class SessionController extends Notifier<SessionUiState> {
         await _cleanup();
         if (generation != _generation) return false;
         if (e is StateError) break;
+        if (e is RoomMismatchException) wrongRoom = true;
+        if (i == 0 && gateway != null) {
+          final ip = await gateway;
+          if (generation != _generation) return false;
+          if (ip != null && !orderedIps.contains(ip)) orderedIps.add(ip);
+        }
       }
     }
 
     final String message;
-    if (lastError is TimeoutException) {
+    if (wrongRoom && lastError is! StateError) {
+      message = const RoomMismatchException().toString();
+    } else if (lastError is TimeoutException) {
       message =
           'Could not reach host at ${orderedIps.join(", ")}:$port (timed out). '
           'Make sure both devices are on the same hotspot, VPN is OFF, and the Host IP matches the hotspot interface.';

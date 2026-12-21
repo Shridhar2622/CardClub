@@ -259,3 +259,8 @@ Manual checks pending. Drop one phone before rematch, start with remaining playe
 Waiting players enter once a connected match snapshot is available, including when it arrives before the screen mounts. Failed starts stay on configuration. Android Back uses the same session cleanup as Exit. Double taps and outdated asynchronous completions cannot replace the current room. An interrupted join stops waiting for a lobby after the connection closes.
 59 Dart and 47 Flutter tests passed. Both analyzers clean. No protocol or gameplay changes.
 Manual checks pending. Join and immediately start, disconnect during setup, use Android Back while joining and playing, and verify the next room opens cleanly on physical devices.
+
+## Step F - 3F.3
+Host IP refresh skips unchanged results, clears lost addresses and stops scanning during matches. The first connection now runs alongside gateway discovery. Candidate attempts share an eight-second budget. The WebSocket upgrade confirms TCP connectivity without a separate probe. QR joins check the existing v1 room ID in both directions. Manual entry remains available.
+59 Dart and 51 Flutter tests passed. Both analyzers clean. Local tests cover stale QR rejection, same-code fallback between two rooms, wrong code handling and host interface changes. No gameplay changes.
+Physical checks pending. Compare joining on hotspot and Wi-Fi, rescan after changing the host network and verify manual fallback. Phone join latency has not been measured.
