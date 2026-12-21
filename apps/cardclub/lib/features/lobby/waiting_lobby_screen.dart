@@ -18,8 +18,11 @@ class WaitingLobbyScreen extends ConsumerStatefulWidget {
 
 class _WaitingLobbyScreenState extends ConsumerState<WaitingLobbyScreen> {
   bool _navigatedToGame = false;
+  bool _leaving = false;
 
   Future<void> _leaveLobby() async {
+    if (_leaving || _navigatedToGame) return;
+    _leaving = true;
     await ref.read(sessionControllerProvider.notifier).leaveOrCancel();
     if (mounted) {
       Navigator.of(context).pop();
@@ -28,8 +31,17 @@ class _WaitingLobbyScreenState extends ConsumerState<WaitingLobbyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<SessionUiState>(sessionControllerProvider, (prev, next) {
-      if (!_navigatedToGame && (next.snapshot?.gameStarted ?? false)) {
+    final session = ref.watch(sessionControllerProvider);
+    final snapshot = session.snapshot;
+    if (snapshot?.publicView != null && !_navigatedToGame && !_leaving) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _leaving || _navigatedToGame) return;
+        final current = ref.read(sessionControllerProvider).snapshot;
+        if (current?.connected != true ||
+            current?.publicView == null ||
+            current?.sessionId != snapshot?.sessionId) {
+          return;
+        }
         _navigatedToGame = true;
         unawaited(
           Navigator.of(context).pushReplacement(
@@ -38,11 +50,8 @@ class _WaitingLobbyScreenState extends ConsumerState<WaitingLobbyScreen> {
             ),
           ),
         );
-      }
-    });
-
-    final session = ref.watch(sessionControllerProvider);
-    final snapshot = session.snapshot;
+      });
+    }
     final lobby = snapshot?.lobby;
     final myId = snapshot?.playerId ?? '';
     final isConnected = snapshot?.connected ?? false;

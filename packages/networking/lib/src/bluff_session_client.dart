@@ -147,6 +147,8 @@ class BluffSessionClient {
   final int port;
 
   GameTransport? _transport;
+  int _attempt = 0;
+  Completer<String?>? _joining;
   StreamSubscription<ProtocolEnvelope>? _incomingSub;
   StreamSubscription<bool>? _connSub;
 
@@ -192,7 +194,12 @@ class BluffSessionClient {
     String? reconnectToken,
     Duration timeout = const Duration(seconds: 5),
   }) async {
+    final attempt = ++_attempt;
     await _detachTransport();
+    if (attempt != _attempt || _snapshotController.isClosed) {
+      await transport?.close();
+      throw StateError('Join cancelled.');
+    }
 
     if (playerId != null || reconnectToken != null) {
       _snapshot = _snapshot.copyWith(
@@ -230,6 +237,7 @@ class BluffSessionClient {
           timeout: timeout,
         );
         await probe.close();
+        if (attempt != _attempt) throw StateError('Join cancelled.');
         recordDiag(
           ConnectionStage.tcpConnect,
           true,
@@ -264,10 +272,15 @@ class BluffSessionClient {
         rethrow;
       }
     }
+    if (attempt != _attempt) {
+      await resolvedTransport.close();
+      throw StateError('Join cancelled.');
+    }
     _transport = resolvedTransport;
 
-    final joinedCompleter = Completer<void>();
-    final lobbyCompleter = Completer<void>();
+    final ready = _joining = Completer<String?>();
+    var joined = false;
+    var receivedLobby = false;
 
     _incomingSub = resolvedTransport.incoming.listen((envelope) {
       switch (envelope.type) {
@@ -291,9 +304,8 @@ class BluffSessionClient {
             true,
             'Registered sessionId=${envelope.sessionId}, playerId=${envelope.playerId}',
           );
-          if (!joinedCompleter.isCompleted) {
-            joinedCompleter.complete();
-          }
+          joined = true;
+          if (receivedLobby && !ready.isCompleted) ready.complete();
         case 'lobby_update':
           final lobby = LobbySnapshot.fromJson(
             envelope.payload,
@@ -312,9 +324,8 @@ class BluffSessionClient {
               true,
               'Lobby v${lobby.version}: ${lobby.players.length} player(s)',
             );
-            if (!lobbyCompleter.isCompleted) {
-              lobbyCompleter.complete();
-            }
+            receivedLobby = true;
+            if (joined && !ready.isCompleted) ready.complete();
           }
         case 'config_update':
           final config = BluffSessionConfig.fromJson(envelope.payload);
@@ -353,19 +364,17 @@ class BluffSessionClient {
           final message =
               envelope.payload['message'] as String? ?? 'Action rejected.';
           _emit(_snapshot.copyWith(errorMessage: message));
-          if (!joinedCompleter.isCompleted) {
+          if (!ready.isCompleted) {
             recordDiag(ConnectionStage.joinAck, false, 'Rejected: $message');
-            joinedCompleter.completeError(StateError(message));
+            ready.complete(message);
           }
       }
     });
 
     _connSub = resolvedTransport.connectionChanges.listen((isConn) {
       _emit(_snapshot.copyWith(connected: isConn));
-      if (!isConn && !joinedCompleter.isCompleted) {
-        joinedCompleter.completeError(
-          StateError('Disconnected before joining session.'),
-        );
+      if (!isConn && !ready.isCompleted) {
+        ready.complete('Disconnected before joining session.');
       }
     });
 
@@ -395,8 +404,9 @@ class BluffSessionClient {
       rethrow;
     }
 
-    await joinedCompleter.future.timeout(timeout);
-    await lobbyCompleter.future.timeout(timeout);
+    final failure = await ready.future.timeout(timeout);
+    if (failure != null) throw StateError(failure);
+    if (attempt != _attempt) throw StateError('Join cancelled.');
   }
 
   /// Sends a Bluff [action] to the authority.
@@ -451,6 +461,7 @@ class BluffSessionClient {
 
   /// Disconnects transport while preserving [playerId] and [reconnectToken].
   Future<void> disconnect() async {
+    _attempt++;
     await _detachTransport();
     _emit(_snapshot.copyWith(connected: false));
   }
@@ -461,16 +472,25 @@ class BluffSessionClient {
   }
 
   Future<void> _detachTransport() async {
-    await _incomingSub?.cancel();
-    await _connSub?.cancel();
+    final joining = _joining;
+    _joining = null;
+    if (joining != null && !joining.isCompleted) {
+      joining.complete('Join cancelled.');
+    }
+    final incoming = _incomingSub?.cancel();
+    final connection = _connSub?.cancel();
+    final transport = _transport;
     _incomingSub = null;
     _connSub = null;
-    await _transport?.close();
     _transport = null;
+    await incoming;
+    await connection;
+    await transport?.close();
   }
 
   /// Disposes all resources.
   Future<void> dispose() async {
+    _attempt++;
     await _detachTransport();
     await _snapshotController.close();
   }

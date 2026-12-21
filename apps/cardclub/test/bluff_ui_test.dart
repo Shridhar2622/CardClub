@@ -62,7 +62,105 @@ class _ReturningSession extends SessionController {
   );
 }
 
+class _StartRace extends SessionController {
+  @override
+  StartValidationResult validateStart(BluffSessionConfig config) =>
+      const StartValidationResult(canStart: true);
+
+  @override
+  bool startGame(BluffSessionConfig config) {
+    state = state.copyWith(localError: 'A player disconnected.');
+    return false;
+  }
+}
+
 void main() {
+  testWidgets(
+    'already-started lobby opens once and Android Back leaves the room',
+    (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          sessionControllerProvider.overrideWith(_ReturningSession.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WaitingLobbyScreen(),
+                    ),
+                  ),
+                  child: const Text('Enter lobby'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Enter lobby'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BluffGameScreen), findsOneWidget);
+      expect(find.byType(WaitingLobbyScreen), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Enter lobby'), findsOneWidget);
+      expect(container.read(sessionControllerProvider).snapshot, isNull);
+    },
+  );
+
+  testWidgets('failed start stays on configuration with an explanation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sessionControllerProvider.overrideWith(_StartRace.new)],
+        child: const MaterialApp(
+          home: CreateBluffGameScreen(isMultiplayer: true),
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Start Game'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Start Game'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('A player disconnected.'), findsOneWidget);
+    expect(find.byType(CreateBluffGameScreen), findsOneWidget);
+    expect(find.byType(BluffGameScreen), findsNothing);
+  });
+
+  test(
+    'exiting immediately invalidates pending host and join operations',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final controller = container.read(sessionControllerProvider.notifier);
+      final hosting = controller.startHosting();
+      await controller.leaveOrCancel();
+      await hosting;
+      expect(container.read(sessionControllerProvider).isHost, isFalse);
+      final joining = controller.joinRemote(
+        playerName: 'Player',
+        hostIp: '',
+        joinCode: '1234',
+      );
+      await controller.leaveOrCancel();
+      expect(await joining, isFalse);
+      final state = container.read(sessionControllerProvider);
+      expect(state.isBusy, isFalse);
+      expect(state.localError, isNull);
+      expect(state.snapshot, isNull);
+    },
+  );
   testWidgets('a returning player without a seat sees only the public table', (
     tester,
   ) async {

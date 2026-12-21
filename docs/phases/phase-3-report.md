@@ -254,3 +254,8 @@ Initialize the scroll position and first-frame geometry together. An even-length
 Repeated joins replay the existing seat. Only its current connection can act or leave. Replaced and disconnected transports release their subscriptions. A public-only rematch snapshot clears the previous private hand. A player who missed the deal sees the public table until dealt in again. Documented v1 behavior without changing the wire format.
 Four membership regressions failed before the fix and passed afterward. Added a public-only UI check. 57 Dart and 44 Flutter tests passed, both analyzers clean.
 Manual checks pending. Drop one phone before rematch, start with remaining players, then reconnect it. Verify the old hand is gone and the next deal restores its hand. No game-rule changes.
+
+## Step F - 3F.2
+Waiting players enter once a connected match snapshot is available, including when it arrives before the screen mounts. Failed starts stay on configuration. Android Back uses the same session cleanup as Exit. Double taps and outdated asynchronous completions cannot replace the current room. An interrupted join stops waiting for a lobby after the connection closes.
+59 Dart and 47 Flutter tests passed. Both analyzers clean. No protocol or gameplay changes.
+Manual checks pending. Join and immediately start, disconnect during setup, use Android Back while joining and playing, and verify the next room opens cleanly on physical devices.

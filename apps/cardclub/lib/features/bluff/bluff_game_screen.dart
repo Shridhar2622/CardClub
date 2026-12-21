@@ -74,11 +74,25 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
   bool _mode1ShowingHand = false;
   bool _mode3TableExpanded = false;
   bool _showDevSeatSwitcher = false;
+  bool _leavingSession = false;
+
+  Future<void> _leaveSession() async {
+    if (_leavingSession) return;
+    _leavingSession = true;
+    await ref.read(sessionControllerProvider.notifier).leaveOrCancel();
+    if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+  }
 
   @override
   Widget build(BuildContext context) {
     if (widget.isMultiplayer) {
-      return _buildMultiplayerScreen();
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) unawaited(_leaveSession());
+        },
+        child: _buildMultiplayerScreen(),
+      );
     }
     if (widget.isBotMode) {
       return _buildBotModeScreen();
@@ -249,12 +263,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
       errorMessage: errorMsg,
       onClearError: sessionCtrl.clearError,
       onReconnect: sessionCtrl.reconnect,
-      onLeaveOrNewGame: () async {
-        await sessionCtrl.leaveOrCancel();
-        if (mounted) {
-          Navigator.of(context).popUntil((route) => route.isFirst);
-        }
-      },
+      onLeaveOrNewGame: _leaveSession,
       onPlay: (playerId, cardIds, declaredRank) {
         unawaited(
           sessionCtrl.sendAction(

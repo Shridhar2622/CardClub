@@ -6,6 +6,42 @@ import 'package:shared_models/shared_models.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+      'a lost connection after joined fails without waiting for the lobby timeout',
+      () async {
+    final pair = LoopbackTransportPair.create();
+    final client = BluffSessionClient(playerName: 'Sam', joinCode: '1234');
+    addTearDown(client.dispose);
+    final request = pair.serverSide.incoming.first;
+    final connecting = client.connect(transport: pair.clientSide);
+    final rejected = expectLater(connecting, throwsStateError);
+    await request;
+    final ack = client.snapshots.firstWhere((s) => s.connected);
+    await pair.serverSide.send(const ProtocolEnvelope(
+        type: 'joined',
+        seq: 1,
+        sessionId: 'room',
+        playerId: 'sam',
+        payload: {'reconnectToken': 'token'}));
+    await ack;
+    await pair.serverSide.close();
+    await rejected.timeout(const Duration(seconds: 1));
+    expect(client.currentSnapshot.connected, isFalse);
+  });
+
+  test('leaving during join cancels the handshake immediately', () async {
+    final pair = LoopbackTransportPair.create();
+    final client = BluffSessionClient(playerName: 'Sam', joinCode: '1234');
+    addTearDown(client.dispose);
+    addTearDown(pair.serverSide.close);
+    final request = pair.serverSide.incoming.first;
+    final cancelled = expectLater(
+        client.connect(transport: pair.clientSide), throwsStateError);
+    await request;
+    await client.leave();
+    await cancelled.timeout(const Duration(seconds: 1));
+    expect(client.currentSnapshot.connected, isFalse);
+  });
   late BluffSessionAuthority room;
   setUp(() async {
     room = await BluffSessionAuthority.start(bindNetwork: false);

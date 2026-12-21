@@ -26,12 +26,13 @@ class HostLobbyScreen extends ConsumerStatefulWidget {
 
 class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
   Timer? _ipRefreshTimer;
+  bool _leaving = false;
 
   @override
   void initState() {
     super.initState();
     Future<void>.microtask(() {
-      if (mounted) {
+      if (mounted && !_leaving) {
         unawaited(
           ref
               .read(sessionControllerProvider.notifier)
@@ -55,6 +56,9 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
   }
 
   Future<void> _cancelHosting() async {
+    if (_leaving) return;
+    _leaving = true;
+    _ipRefreshTimer?.cancel();
     await ref.read(sessionControllerProvider.notifier).leaveOrCancel();
     if (mounted) {
       Navigator.of(context).pop();

@@ -31,6 +31,18 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
   final TextEditingController _codeController = TextEditingController();
 
   String? _validationError;
+  bool _leaving = false;
+  bool _joining = false;
+
+  Future<void> _joinOnce(Future<void> Function() start) async {
+    if (_joining || _leaving) return;
+    _joining = true;
+    try {
+      await start();
+    } finally {
+      _joining = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -46,7 +58,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
     final scanned = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(builder: (_) => const _QrScannerView()),
     );
-    if (scanned == null || !mounted) return;
+    if (scanned == null || !mounted || _leaving) return;
 
     try {
       final decoded = jsonDecode(scanned);
@@ -62,6 +74,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
         throw const FormatException('Incomplete room details in QR code.');
       }
       final gatewayIp = await discoverHotspotGatewayIp();
+      if (!mounted || _leaving) return;
       _ipController.text = ip;
       _portController.text = '$port';
       _codeController.text = code;
@@ -72,6 +85,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
         fallbackIps: <String>[...qrIps, ?gatewayIp],
       );
     } on Object {
+      if (!mounted || _leaving) return;
       setState(() {
         _validationError = 'That QR code is not a valid CardClub session. Ask the host to show the room QR again or enter the code manually.';
       });
@@ -100,6 +114,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
 
     final port = int.tryParse(_portController.text.trim()) ?? 8765;
     final gatewayIp = await discoverHotspotGatewayIp();
+    if (!mounted || _leaving) return;
     setState(() => _validationError = null);
     await _connectAndEnter(
       hostIp: ip,
@@ -142,7 +157,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
           port: port,
           fallbackIps: fallbackIps,
         );
-    if (!ok || !mounted) return;
+    if (!ok || !mounted || _leaving) return;
 
     unawaited(
       Navigator.of(context).pushReplacement(
@@ -153,9 +168,23 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) return;
+        _leaving = true;
+        if (_joining || ref.read(sessionControllerProvider).isBusy) {
+          unawaited(
+            ref.read(sessionControllerProvider.notifier).leaveOrCancel(),
+          );
+        }
+      },
+      child: _buildForm(context),
+    );
+  }
+
+  Widget _buildForm(BuildContext context) {
     final session = ref.watch(sessionControllerProvider);
     final displayError = _validationError ?? session.localError;
-
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -229,7 +258,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
           ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
-            onPressed: session.isBusy ? null : _scanQr,
+            onPressed: session.isBusy ? null : () => _joinOnce(_scanQr),
             style: ElevatedButton.styleFrom(
               backgroundColor: kCardClubGreen,
               foregroundColor: Colors.black,
@@ -330,7 +359,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
             const SizedBox(height: 12),
           ],
           OutlinedButton(
-            onPressed: session.isBusy ? null : _joinManually,
+            onPressed: session.isBusy ? null : () => _joinOnce(_joinManually),
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
               side: const BorderSide(color: Color(0xFF444444)),

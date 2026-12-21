@@ -86,10 +86,12 @@ class SessionController extends Notifier<SessionUiState> {
   BluffSessionAuthority? _authority;
   BluffSessionClient? _client;
   StreamSubscription<BluffClientSnapshot>? _clientSub;
+  int _generation = 0;
 
   @override
   SessionUiState build() {
     ref.onDispose(() {
+      _generation++;
       unawaited(_cleanup());
     });
     return const SessionUiState();
@@ -97,22 +99,30 @@ class SessionController extends Notifier<SessionUiState> {
 
   /// Starts hosting a new session and connects the host's own loopback client.
   Future<void> startHosting({String hostName = 'Host'}) async {
+    final generation = ++_generation;
     await _cleanup();
+    if (generation != _generation) return;
     state = const SessionUiState(isHost: true, isBusy: true);
 
     try {
       final ips = await discoverLocalIpCandidates();
+      if (generation != _generation) return;
       BluffSessionAuthority authority;
       try {
         authority = await BluffSessionAuthority.start(
           port: 8765,
           hostName: hostName,
         );
-      } on Object {
+      } on SocketException {
+        if (generation != _generation) return;
         authority = await BluffSessionAuthority.start(
           port: 0,
           hostName: hostName,
         );
+      }
+      if (generation != _generation) {
+        await authority.close();
+        return;
       }
       _authority = authority;
 
@@ -125,6 +135,7 @@ class SessionController extends Notifier<SessionUiState> {
       );
       _client = client;
       _clientSub = client.snapshots.listen((snap) {
+        if (!identical(client, _client)) return;
         state = state.copyWith(snapshot: snap);
       });
 
@@ -133,6 +144,7 @@ class SessionController extends Notifier<SessionUiState> {
         playerId: BluffSessionAuthority.hostPlayerId,
         reconnectToken: authority.hostReconnectToken,
       );
+      if (generation != _generation) return;
 
       state = SessionUiState(
         isHost: true,
@@ -145,7 +157,9 @@ class SessionController extends Notifier<SessionUiState> {
         diagnostics: client.currentSnapshot.diagnostics,
       );
     } on Object catch (e) {
+      if (generation != _generation) return;
       await _cleanup();
+      if (generation != _generation) return;
       state = SessionUiState(
         isHost: true,
         isBusy: false,
@@ -163,7 +177,9 @@ class SessionController extends Notifier<SessionUiState> {
   /// after the Host Lobby was opened).
   Future<void> refreshHostIps() async {
     if (!state.isHost) return;
+    final generation = _generation;
     final ips = await discoverLocalIpCandidates();
+    if (generation != _generation) return;
     final current = state.selectedHostIp;
     final stillValid = current != null && ips.any((c) => c.ip == current);
     state = state.copyWith(
@@ -184,7 +200,9 @@ class SessionController extends Notifier<SessionUiState> {
     int port = 8765,
     List<String> fallbackIps = const <String>[],
   }) async {
+    final generation = ++_generation;
     await _cleanup();
+    if (generation != _generation) return false;
     state = SessionUiState(isHost: false, isBusy: true, port: port);
 
     final orderedIps = <String>{
@@ -206,6 +224,7 @@ class SessionController extends Notifier<SessionUiState> {
         );
         _client = client;
         _clientSub = client.snapshots.listen((snap) {
+          if (!identical(client, _client)) return;
           state = state.copyWith(snapshot: snap, diagnostics: snap.diagnostics);
         });
 
@@ -214,6 +233,7 @@ class SessionController extends Notifier<SessionUiState> {
               ? const Duration(seconds: 4)
               : const Duration(seconds: 8),
         );
+        if (generation != _generation) return false;
         state = state.copyWith(
           isBusy: false,
           snapshot: client.currentSnapshot,
@@ -222,9 +242,11 @@ class SessionController extends Notifier<SessionUiState> {
         );
         return true;
       } on Object catch (e) {
+        if (generation != _generation) return false;
         lastError = e;
         lastDiag = _client?.currentSnapshot.diagnostics ?? lastDiag;
         await _cleanup();
+        if (generation != _generation) return false;
         if (e is StateError) break;
       }
     }
@@ -256,16 +278,18 @@ class SessionController extends Notifier<SessionUiState> {
   /// Attempts to reconnect using the stored `playerId` & `reconnectToken`.
   Future<void> reconnect() async {
     final client = _client;
-    if (client == null) return;
+    if (client == null || state.isBusy) return;
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       await client.connect(timeout: const Duration(seconds: 8));
+      if (!identical(client, _client)) return;
       state = state.copyWith(
         isBusy: false,
         snapshot: client.currentSnapshot,
         clearError: true,
       );
     } on Object catch (e) {
+      if (!identical(client, _client)) return;
       state = state.copyWith(isBusy: false, localError: 'Reconnect failed: $e');
     }
   }
@@ -288,14 +312,16 @@ class SessionController extends Notifier<SessionUiState> {
   }
 
   /// Starts the authoritative Bluff game (Host only).
-  void startGame(BluffSessionConfig config) {
+  bool startGame(BluffSessionConfig config) {
     final authority = _authority;
-    if (authority == null) return;
+    if (authority == null) return false;
     try {
       authority.startGame(config: config);
       state = state.copyWith(clearError: true);
+      return true;
     } on Object catch (e) {
       state = state.copyWith(localError: '$e');
+      return false;
     }
   }
 
@@ -305,8 +331,10 @@ class SessionController extends Notifier<SessionUiState> {
     if (client == null) return;
     try {
       await client.sendAction(action);
+      if (!identical(client, _client)) return;
       state = state.copyWith(clearError: true);
     } on Object catch (e) {
+      if (!identical(client, _client)) return;
       state = state.copyWith(localError: '$e');
     }
   }
@@ -319,17 +347,26 @@ class SessionController extends Notifier<SessionUiState> {
 
   /// Leaves the lobby or cancels hosting.
   Future<void> leaveOrCancel() async {
+    final generation = ++_generation;
     await _cleanup();
+    if (generation != _generation) return;
     state = const SessionUiState();
   }
 
   Future<void> _cleanup() async {
-    await _clientSub?.cancel();
+    // Detach synchronously so a newer room cannot be closed by an older exit.
+    final subscription = _clientSub;
+    final client = _client;
+    final authority = _authority;
     _clientSub = null;
-    await _client?.leave();
-    await _client?.dispose();
     _client = null;
-    await _authority?.close();
     _authority = null;
+    await subscription?.cancel();
+    try {
+      await client?.leave();
+    } finally {
+      await client?.dispose();
+      await authority?.close();
+    }
   }
 }

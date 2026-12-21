@@ -29,6 +29,7 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
   int _cardsPerPlayer = 8;
   TurnDirection _direction = TurnDirection.clockwise;
   bool _hostPlays = true;
+  bool _starting = false;
 
   BluffSessionConfig _buildConfig() {
     return BluffSessionConfig(
@@ -49,7 +50,17 @@ class _CreateBluffGameScreenState extends ConsumerState<CreateBluffGameScreen> {
   void _startGame() {
     final cfg = _buildConfig();
     if (widget.isMultiplayer) {
-      ref.read(sessionControllerProvider.notifier).startGame(cfg);
+      if (_starting) return;
+      if (!ref.read(sessionControllerProvider.notifier).startGame(cfg)) {
+        final error = ref.read(sessionControllerProvider).localError;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(error ?? 'The host session is no longer active.'),
+          ),
+        );
+        return;
+      }
+      _starting = true;
       unawaited(
         Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(

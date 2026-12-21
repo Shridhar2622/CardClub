@@ -1,7 +1,7 @@
 # CardClub Phases
 
 - **Current Phase:** Phase 3 — Bluff Game UI & Multiplayer Integration
-- **Current Status:** Step F in progress. 3F.1 complete. 3F.2 next. Manual multiplayer verification pending.
+- **Current Status:** Step F in progress. 3F.1 and 3F.2 complete. 3F.3 next. Manual multiplayer verification pending.
 
 ## Phase Tracker
 
