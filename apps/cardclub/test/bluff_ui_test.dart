@@ -45,6 +45,49 @@ BluffState _sampleState() {
 }
 
 void main() {
+  testWidgets('phone hand scrolls independently of all three actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final state = BluffEngine.fromHands(
+      playerIds: const ['A', 'B', 'C'],
+      direction: TurnDirection.clockwise,
+      hands: {
+        'A': [for (final rank in Rank.values) _c(rank.name, Suit.spades, rank)],
+        'B': [_c('b', Suit.clubs, Rank.king)],
+        'C': [_c('c', Suit.hearts, Rank.ace)],
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HandView(
+            playerView: state.viewFor('A'),
+            onPlay: (_, _) {},
+            onPass: () {},
+            onChallenge: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final actions = [
+      for (final text in ['Pass', 'Play', 'Challenge']) find.text(text),
+    ];
+    final before = actions.map(tester.getCenter).toList();
+    final picker = find.byKey(const ValueKey('declarationRanks'));
+    final initialY = tester.getTopLeft(picker).dy;
+    await tester.dragFrom(const Offset(150, 230), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(picker).dy, lessThan(initialY));
+    expect(actions.map(tester.getCenter).toList(), before);
+    for (final point in before) {
+      expect(point.dy, inInclusiveRange(300, 360));
+    }
+  });
   for (final grouped in [true, false]) {
     testWidgets(
       'manual order survives a challenge until sort, grouped=$grouped',

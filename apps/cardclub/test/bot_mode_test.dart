@@ -421,8 +421,14 @@ void main() {
         expect(find.byType(BluffGameScreen), findsOneWidget);
         expect(find.text('Bluff'), findsOneWidget);
         expect(find.text('Play'), findsOneWidget);
+        expect(find.text('Restart Seed'), findsNothing);
+        await tester.tap(find.byTooltip('Show bot tools'));
+        await tester.pump();
         expect(find.text('Restart Seed'), findsOneWidget);
         expect(find.text('Speed: Fast'), findsOneWidget);
+        await tester.tap(find.byTooltip('Hide bot tools'));
+        await tester.pump();
+        expect(find.text('Restart Seed'), findsNothing);
 
         // Clean up by popping back cleanly.
         Navigator.of(tester.element(find.byType(BluffGameScreen))).pop();

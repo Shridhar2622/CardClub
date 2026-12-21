@@ -67,7 +67,8 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
     super.dispose();
   }
 
-  double _mode1TableFraction = 0.38;
+  double _mode1TableFraction = 0.32;
+  bool? _showBotTools;
   bool _mode1TableCollapsed = false;
   bool _mode1Switchable = false;
   bool _mode1ShowingHand = false;
@@ -128,7 +129,9 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
         },
         onPass: (_) => botRunner.humanPass(),
         onChallenge: (_) => botRunner.humanChallenge(),
-        devSeatHeader: kDebugMode || botState.spectator
+        devSeatHeader:
+            (kDebugMode || botState.spectator) &&
+                (_showBotTools ?? botState.spectator)
             ? _buildBotFastTestBar(botState, botRunner)
             : null,
       ),
@@ -358,11 +361,17 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
     Widget? devSeatHeader,
     Widget? devSeatToggleAction,
   }) {
+    final spectator =
+        widget.isBotMode && mode == HostingMode.mode2DedicatedTable;
+    final showTools = _showBotTools ?? spectator;
+    final title = mode == HostingMode.mode2DedicatedTable
+        ? 'Bluff • Master Table'
+        : 'Bluff';
     return GameFeedback(
       view: publicView,
       foreground: _foreground,
       bots: widget.isBotMode,
-      spectator: widget.isBotMode && mode == HostingMode.mode2DedicatedTable,
+      spectator: spectator,
       fast:
           widget.isBotMode &&
           ref.watch(botMatchProvider).speed == BotSpeed.fast,
@@ -371,12 +380,39 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
         appBar: AppBar(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
-          title: Text(
-            mode == HostingMode.mode2DedicatedTable
-                ? 'Bluff • Master Table'
-                : 'Bluff',
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          titleSpacing: 4,
+          titleTextStyle: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
           ),
+          title: widget.isBotMode && (kDebugMode || spectator)
+              ? Tooltip(
+                  message: showTools ? 'Hide bot tools' : 'Show bot tools',
+                  child: InkWell(
+                    onTap: () => setState(() => _showBotTools = !showTools),
+                    child: SizedBox(
+                      height: 48,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Icon(
+                            showTools ? Icons.expand_less : Icons.expand_more,
+                            size: 18,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              : Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: <Widget>[
             Builder(
               builder: (context) => IconButton(
@@ -619,7 +655,10 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
     final totalHeight = constraints.maxHeight;
     final tableHeight = _mode1TableCollapsed
         ? 0.0
-        : (totalHeight * _mode1TableFraction).clamp(110.0, totalHeight * 0.65);
+        : (totalHeight * _mode1TableFraction).clamp(
+            0.0,
+            (totalHeight - 154).clamp(0.0, totalHeight),
+          );
 
     return Column(
       children: <Widget>[
@@ -824,7 +863,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           height: _mode3TableExpanded
-              ? (constraints.maxHeight * 0.42).clamp(150.0, 300.0)
+              ? (constraints.maxHeight * 0.42).clamp(0.0, 300.0)
               : 0.0,
           child: _mode3TableExpanded
               ? MasterTableView(

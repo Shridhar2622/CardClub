@@ -174,8 +174,13 @@ void main() {
       await tester.tapAt(crown);
       expect(selected, {hand[next].cardId});
       await tester.pumpAndSettle();
+      // Raising a card expands the selection area above the lower fan.
+      final lowerCrown = centers()
+          .skip(1)
+          .reduce((a, b) => a.dy < b.dy ? a : b);
+      expect(lowerCrown.dy, greaterThan(crown.dy));
       for (final direction in [-1.0, 1.0]) {
-        await tester.flingFrom(crown, Offset(145 * direction, 0), 4500);
+        await tester.flingFrom(lowerCrown, Offset(145 * direction, 0), 4500);
         await tester.pumpAndSettle();
         final edge = direction < 0 ? hand.last : hand.first;
         final stack = find.byKey(ValueKey('lower_${edge.rank.name}'));

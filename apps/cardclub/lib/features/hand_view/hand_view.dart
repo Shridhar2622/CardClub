@@ -87,50 +87,60 @@ class _HandViewState extends State<HandView> {
 
     return Container(
       color: Colors.black,
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
+      child: SafeArea(
+        top: false,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              children: [
-                Expanded(child: _buildTurnPill(pv, pub, isMyTurn)),
-                IconButton(
-                  tooltip: 'Sort by rank and suit',
-                  onPressed: () => setState(() => _sortRequest++),
-                  icon: const Icon(Icons.sort, color: kCardClubGreen),
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Row(
+                      children: [
+                        Expanded(child: _buildTurnPill(pv, pub, isMyTurn)),
+                        IconButton(
+                          tooltip: 'Sort by rank and suit',
+                          onPressed: () => setState(() => _sortRequest++),
+                          icon: const Icon(Icons.sort, color: kCardClubGreen),
+                        ),
+                        IconButton(
+                          tooltip: _grouped
+                              ? 'Show individual cards'
+                              : 'Group by rank',
+                          onPressed: () => setState(() => _grouped = !_grouped),
+                          icon: Icon(
+                            _grouped
+                                ? Icons.view_column_outlined
+                                : Icons.layers_outlined,
+                            color: kCardClubGreen,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (pv.lastChallengeReveal != null &&
+                        pub.lastChallengeSummary != null &&
+                        !isActivePile) ...<Widget>[
+                      const SizedBox(height: 8),
+                      _buildPrivateChallengeReveal(pv.lastChallengeReveal!),
+                    ],
+                    const SizedBox(height: 2),
+                    _buildHandCards(pv.hand),
+                    if (!isActivePile) ...[
+                      _buildDeclarationPicker(pv.hand),
+                      const SizedBox(height: 10),
+                    ],
+                    _buildSelectionStatusBar(
+                      locked: isActivePile,
+                      selectedCount: _selectedCardIds.length,
+                      effectiveRank: effectiveRank,
+                    ),
+                    const SizedBox(height: 4),
+                  ],
                 ),
-                IconButton(
-                  tooltip: _grouped ? 'Show individual cards' : 'Group by rank',
-                  onPressed: () => setState(() => _grouped = !_grouped),
-                  icon: Icon(
-                    _grouped
-                        ? Icons.view_column_outlined
-                        : Icons.layers_outlined,
-                    color: kCardClubGreen,
-                  ),
-                ),
-              ],
+              ),
             ),
-            if (pv.lastChallengeReveal != null &&
-                pub.lastChallengeSummary != null &&
-                !isActivePile) ...<Widget>[
-              const SizedBox(height: 8),
-              _buildPrivateChallengeReveal(pv.lastChallengeReveal!),
-            ],
-            const SizedBox(height: 10),
-            _buildHandCards(pv.hand),
-            const SizedBox(height: 12),
-            if (!isActivePile) ...[
-              _buildDeclarationPicker(pv.hand),
-              const SizedBox(height: 10),
-            ],
-            _buildSelectionStatusBar(
-              locked: isActivePile,
-              selectedCount: _selectedCardIds.length,
-              effectiveRank: effectiveRank,
-            ),
-            const SizedBox(height: 10),
             _buildActionButtons(
               canPass: canPass,
               canPlay: canPlay,
@@ -171,7 +181,7 @@ class _HandViewState extends State<HandView> {
 
     return Center(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           color: highlight ? const Color(0xFF0A2414) : const Color(0xFF121212),
           borderRadius: BorderRadius.circular(20),

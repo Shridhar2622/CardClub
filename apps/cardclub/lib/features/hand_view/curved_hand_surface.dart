@@ -325,6 +325,7 @@ class CurvedHandSurface extends StatefulWidget {
 class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     with TickerProviderStateMixin {
   static const int _maxSimultaneousFlights = 12;
+  static const double _emptyUpperHeight = 24;
   late final _collection = CollectionMotion(vsync: this)..addListener(_rotate);
   List<PlayingCard> _incoming = const [];
   final _unseen = <String>{};
@@ -838,7 +839,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         );
 
         final upperZoneTop = 4.0;
-        final upperZoneHeight = upperCardHeight + 18.0;
+        final upperZoneHeight = selectedCards.isEmpty
+            ? _emptyUpperHeight
+            : upperCardHeight + 18.0;
         final lowerZoneTop = upperZoneTop + upperZoneHeight + 2.0;
         final lowerZoneHeight = lowerCardHeight + 56.0;
         final totalSurfaceHeight = lowerZoneTop + lowerZoneHeight;
@@ -879,9 +882,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                 child: selectedCards.isEmpty
                     ? const Center(
                         child: Text(
-                          'Tap cards below to select',
+                          'Tap to select · Hold and drag to arrange',
                           style: TextStyle(
-                            color: Color(0xFF52525B),
+                            color: Color(0xFFA1A1AA),
                             fontSize: 12,
                           ),
                         ),
@@ -928,7 +931,12 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                             sourceSlot: slot,
                                             viewportWidth: viewportWidth,
                                             lowerCardWidth: lowerCardWidth,
-                                            lowerZoneTop: lowerZoneTop,
+                                            lowerZoneTop:
+                                                selectedCards.length == 1
+                                                ? upperZoneTop +
+                                                      _emptyUpperHeight +
+                                                      2
+                                                : lowerZoneTop,
                                             upperZoneTop: upperZoneTop,
                                           ),
                                         ),
@@ -1143,7 +1151,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                       currentUpperLayout: upperLayout,
                       viewportWidth: viewportWidth,
                       lowerCardWidth: lowerCardWidth,
-                      lowerZoneTop: lowerZoneTop,
+                      lowerZoneTop: upperZoneTop + _emptyUpperHeight + 2,
                       upperZoneTop: upperZoneTop,
                     ),
                     child: Container(

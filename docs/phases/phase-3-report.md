@@ -216,3 +216,10 @@ Phone check pending. Drag across both edges, verify haptics and confirm a quick 
 Sort restores automatic rank and suit order in the active view only. Both manual layouts retain held cards across turns and append new cards or ranks. Existing ranks absorb duplicates in grouped mode.
 40 Flutter and 53 Dart tests passed. Both analyzers clean. No protocol changes or new ADRs.
 Phone check pending. Arrange each view, collect a pile, select cards and sort. Verify the other view keeps its arrangement.
+
+## Step D - 3D.8 and sign-off
+The portrait split starts at 32%. Empty selection space collapses to a gesture hint. Pass, Play and Challenge stay below the scrollable hand inside the safe area. Tap the Bluff title to toggle bot tools in debug matches. Spectators start with tools visible.
+41 Flutter and 53 Dart tests passed, both analyzers clean. Verified fixed actions at 320 x 360 and updated the swipe test to follow the expanded fan. Android debug APK built offline. No protocol or architecture changes.
+Pending device checks before sign-off
+- Play a complete match and rematch between an Android emulator and phone. Check hidden hands and challenge collection.
+- Check small-screen scrolling, declaration access, privacy, bot tools, sorting and drag feel with a large hand.
