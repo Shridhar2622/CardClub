@@ -294,6 +294,7 @@ class CurvedHandSurface extends StatefulWidget {
     super.key,
     this.playerView,
     this.grouped = true,
+    this.sortRequest = 0,
     required this.hand,
     required this.selectedCardIds,
     required this.onSelectionChanged,
@@ -307,6 +308,9 @@ class CurvedHandSurface extends StatefulWidget {
 
   /// Collapse duplicate ranks into one selectable stack.
   final bool grouped;
+
+  /// Increment to restore automatic sorting for the displayed fan only.
+  final int sortRequest;
 
   /// Currently selected `cardId`s.
   final Set<String> selectedCardIds;
@@ -325,6 +329,25 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   List<PlayingCard> _incoming = const [];
   final _unseen = <String>{};
   final _orders = <bool, List<String>>{};
+
+  // Track the entire hand, including raised cards, in both manual layouts.
+  // Existing ranks retain their slots. New ranks or cards join at the end.
+  void _syncManualOrders() {
+    if (_orders.isEmpty) return;
+    final groups = groupHandByRank(widget.hand, const {});
+    for (final entry in _orders.entries) {
+      final incoming = <String>{
+        for (final group in groups)
+          if (entry.key)
+            group.rank.name
+          else
+            for (final card in group.unselectedCards) 'card_${card.cardId}',
+      };
+      entry.value.removeWhere((id) => !incoming.remove(id));
+      entry.value.addAll(incoming);
+    }
+  }
+
   String? _dragId;
   Offset _liftOrigin = Offset.zero;
   Offset _liftCenter = Offset.zero;
@@ -436,6 +459,12 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       _orders.clear();
       _stopDrag();
     }
+    final sorting = widget.sortRequest != oldWidget.sortRequest;
+    if (sorting) {
+      _stopDrag();
+      _orders.remove(widget.grouped);
+    }
+    _syncManualOrders();
     if (_dragId != null &&
         (widget.grouped != oldWidget.grouped ||
             widget.hand.length != oldWidget.hand.length ||
@@ -443,7 +472,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                 .any((g) => _slotId(g) == _dragId))) {
       _stopDrag();
     }
-    if (widget.grouped != oldWidget.grouped) {
+    if (sorting || widget.grouped != oldWidget.grouped) {
       // In-flight coordinates refer to the old arrangement.
       for (final id in _flights.keys.toList()) {
         _removeFlight(id);

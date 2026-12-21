@@ -211,3 +211,8 @@ Phone check pending. Toggle with a partial selection, scroll a large hand, and v
 Long press lifts a rank or single card. Neighbors shift to preview the drop, edge scrolling reaches distant cards, and haptics follow preferences. Each mode keeps its own local order. Dragging pauses while new cards land.
 38 Flutter and 53 Dart tests passed. Both analyzers clean. No protocol changes or new ADRs.
 Phone check pending. Drag across both edges, verify haptics and confirm a quick swipe still scrolls.
+
+## Step D - 3D.7
+Sort restores automatic rank and suit order in the active view only. Both manual layouts retain held cards across turns and append new cards or ranks. Existing ranks absorb duplicates in grouped mode.
+40 Flutter and 53 Dart tests passed. Both analyzers clean. No protocol changes or new ADRs.
+Phone check pending. Arrange each view, collect a pile, select cards and sort. Verify the other view keeps its arrangement.

@@ -106,7 +106,7 @@ Verify and report each unit before proceeding. Keep Android multiplayer sign-off
 - [x] 3D.4 Tap a group to raise and select all, tap individual cards to return them.
 - [x] 3D.5 Toggle grouped and individual views.
 - [x] 3D.6 Long-press and drag to rearrange.
-- [ ] 3D.7 Preserve manual order and restore sorting in one tap.
+- [x] 3D.7 Preserve manual order and restore sorting in one tap.
 - [ ] 3D.8 Improve phone spacing and action visibility.
 
 Implement 3D.4 alongside 3D.1 because both replace the same badge controls.

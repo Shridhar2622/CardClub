@@ -42,6 +42,7 @@ class HandView extends StatefulWidget {
 class _HandViewState extends State<HandView> {
   final Set<String> _selectedCardIds = <String>{};
   bool _grouped = true;
+  int _sortRequest = 0;
   Rank? _selectedEmptyPileRank;
 
   @override
@@ -94,6 +95,11 @@ class _HandViewState extends State<HandView> {
             Row(
               children: [
                 Expanded(child: _buildTurnPill(pv, pub, isMyTurn)),
+                IconButton(
+                  tooltip: 'Sort by rank and suit',
+                  onPressed: () => setState(() => _sortRequest++),
+                  icon: const Icon(Icons.sort, color: kCardClubGreen),
+                ),
                 IconButton(
                   tooltip: _grouped ? 'Show individual cards' : 'Group by rank',
                   onPressed: () => setState(() => _grouped = !_grouped),
@@ -249,6 +255,7 @@ class _HandViewState extends State<HandView> {
       key: ValueKey(widget.playerView.playerId),
       playerView: widget.playerView,
       grouped: _grouped,
+      sortRequest: _sortRequest,
       hand: hand,
       selectedCardIds: _selectedCardIds,
       onSelectionChanged: (nextSelected) {

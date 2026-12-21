@@ -45,6 +45,86 @@ BluffState _sampleState() {
 }
 
 void main() {
+  for (final grouped in [true, false]) {
+    testWidgets(
+      'manual order survives a challenge until sort, grouped=$grouped',
+      (tester) async {
+        var state = _sampleState();
+        Future<void> render() async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: HandView(
+                  playerView: state.viewFor('B'),
+                  onPlay: (_, _) {},
+                  onPass: () {},
+                  onChallenge: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> toggle() async {
+          await tester.tap(
+            find.byTooltip(
+              find.byTooltip('Group by rank').evaluate().isEmpty
+                  ? 'Show individual cards'
+                  : 'Group by rank',
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await render();
+        if (!grouped) await toggle();
+        Finder slot(String rank, String id) =>
+            find.byKey(ValueKey(grouped ? 'lower_$rank' : 'lower_card_$id'));
+        final seven = slot('seven', 'b1');
+        final four = slot('four', 'b2');
+        final ace = slot('ace', 'a2');
+        double x(Finder card) => tester.getCenter(card).dx;
+        final finger = await tester.startGesture(tester.getCenter(seven));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump();
+        await finger.moveTo(tester.getCenter(four));
+        await tester.pump();
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(x(seven), lessThan(x(four)));
+        await toggle();
+        state = BluffEngine.apply(
+          state,
+          const PlayCardsAction(
+            playerId: 'A',
+            cardIds: ['a2'],
+            declaredRank: Rank.ace,
+          ),
+        ).state;
+        await render();
+        state = BluffEngine.apply(
+          state,
+          const ChallengeAction(playerId: 'B'),
+        ).state;
+        await render();
+        await toggle();
+        expect(x(seven), lessThan(x(four)));
+        expect(x(four), lessThan(x(ace)));
+        await tester.tap(four);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Sort by rank and suit'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('upper_b2')), findsOneWidget);
+        expect(find.text('+1'), findsOneWidget);
+        expect(x(ace), lessThan(x(seven)));
+        await tester.tap(find.text('Clear'));
+        await tester.pumpAndSettle();
+        expect(x(ace), lessThan(x(four)));
+        expect(x(four), lessThan(x(seven)));
+      },
+    );
+  }
   testWidgets(
     'results wait for a confirmed winner and show only public achievements',
     (tester) async {
