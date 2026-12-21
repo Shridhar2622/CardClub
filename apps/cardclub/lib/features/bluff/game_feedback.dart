@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cardclub/features/bluff/collection_motion.dart';
+import 'package:cardclub/features/hand_view/card_back.dart';
 import 'package:flutter/services.dart';
 import 'package:game_engine/game_engine.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,6 +53,7 @@ class _FeedbackState extends State<GameFeedback> {
   Timer? _collect, _dismiss;
   String? _line;
   int _variant = 0;
+  int _design = CardBackTheme.defaultDesign;
 
   Future<Object?> _invoke(String method, [Object? args]) async {
     try {
@@ -73,6 +75,10 @@ class _FeedbackState extends State<GameFeedback> {
     final saved = await _invoke('read');
     if (!mounted) return;
     if (saved is Map) {
+      final design = saved['cardBack'];
+      if (design is int && design >= 0 && design < CardBackTheme.count) {
+        setState(() => _design = design);
+      }
       for (final key in _enabled.keys) {
         if (saved[key] is bool) _enabled[key] = saved[key] as bool;
       }
@@ -86,6 +92,7 @@ class _FeedbackState extends State<GameFeedback> {
       showModalBottomSheet<void>(
         context: context,
         backgroundColor: const Color(0xff102620),
+        isScrollControlled: true,
         builder: (_) => StatefulBuilder(
           builder: (context, refresh) => SafeArea(
             child: SingleChildScrollView(
@@ -106,6 +113,50 @@ class _FeedbackState extends State<GameFeedback> {
                         unawaited(_invoke('save', Map.of(_enabled)));
                       },
                     ),
+                  const ListTile(
+                    title: Text(
+                      'Card back',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 8,
+                      children: [
+                        for (var i = 0; i < CardBackTheme.count; i++)
+                          Semantics(
+                            label: 'Card back ${i + 1}',
+                            selected: _design == i,
+                            button: true,
+                            child: InkWell(
+                              onTap: () {
+                                if (!mounted) return;
+                                setState(() => _design = i);
+                                refresh(() {});
+                                unawaited(_invoke('save', {'cardBack': i}));
+                              },
+                              child: Container(
+                                width: 56,
+                                height: 80,
+                                padding: const EdgeInsets.all(2),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(
+                                    width: 2,
+                                    color: _design == i
+                                        ? const Color(0xff62f6ab)
+                                        : Colors.transparent,
+                                  ),
+                                ),
+                                child: CardBack(preview: i),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -207,7 +258,7 @@ class _FeedbackState extends State<GameFeedback> {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      widget.child,
+      CardBackTheme(design: _design, child: widget.child),
       Positioned(
         top: MediaQuery.paddingOf(context).top + kToolbarHeight,
         left: 8,

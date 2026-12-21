@@ -30,6 +30,7 @@ class MainActivity : FlutterActivity() {
                         val editor = prefs.edit()
                         for ((key, value) in call.arguments as Map<*, *>) {
                             if (key is String && value is Boolean) editor.putBoolean(key, value)
+                            if (key == "cardBack" && value is Int && value in 0..12) editor.putInt("cardBack", value)
                         }
                         editor.apply()
                         result.success(null)

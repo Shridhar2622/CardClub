@@ -1,6 +1,7 @@
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/game_feedback.dart';
+import 'package:cardclub/features/hand_view/card_back.dart';
 import 'package:cardclub/features/bluff/match_results.dart';
 import 'package:flutter/services.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
@@ -91,11 +92,11 @@ void main() {
       const channel = MethodChannel('cardclub/feedback');
       final messenger = tester.binding.defaultBinaryMessenger;
       final clips = <Object?>[];
-      final saved = <String, bool>{};
+      final saved = <String, Object>{};
       messenger.setMockMethodCallHandler(channel, (call) async {
         if (call.method == 'read') return saved;
         if (call.method == 'save') {
-          saved.addAll(Map<String, bool>.from(call.arguments as Map));
+          saved.addAll(Map<String, Object>.from(call.arguments as Map));
         }
         if (call.method == 'play') clips.add(call.arguments);
         return null;
@@ -126,6 +127,18 @@ void main() {
       await tester.tap(find.text('Sounds'));
       await tester.pumpAndSettle();
       expect(saved, {'Sounds': false, 'Haptics': true, 'Bot reactions': true});
+      expect(find.byType(CardBack), findsNWidgets(13));
+      expect(
+        tester.widget<CardBackTheme>(find.byType(CardBackTheme)).design,
+        7,
+      );
+      await tester.tap(find.byType(CardBack).last);
+      await tester.pumpAndSettle();
+      expect(saved['cardBack'], 12);
+      expect(
+        tester.widget<CardBackTheme>(find.byType(CardBackTheme)).design,
+        12,
+      );
       await tester.tapAt(const Offset(20, 20));
       await tester.pumpAndSettle();
       state = BluffEngine.apply(

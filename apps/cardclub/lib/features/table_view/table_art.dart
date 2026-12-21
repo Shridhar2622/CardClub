@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:cardclub/features/hand_view/card_back.dart';
 import 'package:material_ui/material_ui.dart';
 
 const tableGold = Color(0xffffd37d);
@@ -97,23 +98,13 @@ class TableFan extends StatelessWidget {
                             ),
                           ],
                   ),
-                  child: Container(
-                    margin: EdgeInsets.all(pile ? 3 : 1),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: count == 0
-                            ? Colors.white12
-                            : const Color(0xffb99656),
-                        width: .7,
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.diamond_outlined,
-                      size: pile ? 21 : 7,
-                      color: count == 0 ? Colors.white24 : tableGold,
-                    ),
-                  ),
+                  child: count == 0
+                      ? const Icon(
+                          Icons.diamond_outlined,
+                          color: Colors.white24,
+                          size: 18,
+                        )
+                      : const SizedBox.expand(child: CardBack()),
                 ),
               ),
             ),

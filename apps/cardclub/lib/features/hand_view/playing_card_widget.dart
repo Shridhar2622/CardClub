@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
+import 'package:cardclub/features/hand_view/card_back.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
@@ -258,11 +259,7 @@ class CardBackStackWidget extends StatelessWidget {
                       letterSpacing: 1,
                     ),
                   )
-                : Icon(
-                    Icons.style_outlined,
-                    color: Colors.white.withValues(alpha: 0.45),
-                    size: 24,
-                  ),
+                : null,
           ),
         ],
       ),
@@ -281,7 +278,12 @@ class CardBackStackWidget extends StatelessWidget {
         ),
       ),
       alignment: Alignment.center,
-      child: child,
+      child:
+          child ??
+          Opacity(
+            opacity: opacity,
+            child: const SizedBox.expand(child: CardBack()),
+          ),
     );
   }
 }

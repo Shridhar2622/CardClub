@@ -101,7 +101,7 @@ Verify and report each unit before proceeding. Keep Android multiplayer sign-off
 
 ## Step D - Approved phone playtest refinements
 - [x] 3D.1 Anchor counts above the exposed left corner.
-- [ ] 3D.2 Use the 13 supplied backs, default green and gold.
+- [x] 3D.2 Use the 13 supplied backs, default green and gold.
 - [ ] 3D.3 Layer persistent pile cards with depth and landing motion.
 - [x] 3D.4 Tap a group to raise and select all, tap individual cards to return them.
 - [ ] 3D.5 Toggle grouped and individual views.

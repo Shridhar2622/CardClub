@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:cardclub/features/bluff/game_feedback.dart';
+import 'package:cardclub/features/hand_view/card_back.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Covers the entire private projection while keeping the hand mounted.
@@ -164,23 +165,10 @@ class _PrivacyFan extends StatelessWidget {
                       transform: Matrix4.identity()
                         ..setEntry(3, 2, 0.002)
                         ..rotateY(angle),
-                      child: Container(
+                      child: const SizedBox(
                         width: 66,
                         height: 94,
-                        decoration: BoxDecoration(
-                          color: const Color(0xff0a4937),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: const Color(0xffe8dfba),
-                            width: 2,
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.lock_outline,
-                          color: Color(0xffe8dfba),
-                          size: 21,
-                        ),
+                        child: CardBack(),
                       ),
                     ),
                   ),

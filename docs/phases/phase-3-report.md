@@ -191,3 +191,8 @@ Manual check pending on Android. Open with two 3s, reply with one, then three, c
 Moved counts above the exposed left corner. Combined the badge and selection updates because they share controls. Tapping a rank raises all remaining cards. Tapping a raised card returns only that ID. Removed the quantity buttons.
 Both analyzers clean, 35 Flutter and 53 Dart tests passed. No protocol changes or new ADRs.
 Phone check pending. With A, 2, 2, Q, Q, Q, K verify badges over 2 and Q while scrolling. Raise all queens, return the middle one and confirm two remain highlighted.
+
+## Step D - 3D.2
+Added all 13 supplied backs to Game feedback, defaulting to design 8. Android remembers the local selection. Privacy, table fans, pile and face-down motion share one design. No protocol or architecture changes.
+35 Flutter and 53 Dart tests passed, both analyzers clean. Debug APK built and atlas entry verified.
+Phone check pending. Choose the last back, hide the hand, play and challenge, then relaunch and verify the same back without adjacent design edges.
