@@ -1,7 +1,7 @@
 # CardClub Phases
 
 - **Current Phase:** Phase 3 — Bluff Game UI & Multiplayer Integration
-- **Current Status:** Step D in progress. 3D.1 through 3D.5 implemented. 3D.6 next. Step C complete, device sign-off pending.
+- **Current Status:** Step D in progress. 3D.1 through 3D.6 implemented. 3D.7 next. Step C complete, device sign-off pending.
 
 ## Phase Tracker
 

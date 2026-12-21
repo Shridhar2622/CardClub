@@ -206,3 +206,8 @@ Phone check pending. Play two cards, add a second batch, then pass around. Check
 The button beside the turn label switches between grouped ranks (default) and individual cards in the circular fan. Selection, return targets and received markers track physical card IDs.
 35 Flutter and 53 Dart tests passed. Both analyzers clean. No protocol changes or new ADRs.
 Phone check pending. Toggle with a partial selection, scroll a large hand, and verify newly received highlights on both views.
+
+## Step D - 3D.6
+Long press lifts a rank or single card. Neighbors shift to preview the drop, edge scrolling reaches distant cards, and haptics follow preferences. Each mode keeps its own local order. Dragging pauses while new cards land.
+38 Flutter and 53 Dart tests passed. Both analyzers clean. No protocol changes or new ADRs.
+Phone check pending. Drag across both edges, verify haptics and confirm a quick swipe still scrolls.

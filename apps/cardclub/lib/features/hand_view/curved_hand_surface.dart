@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cardclub/features/bluff/collection_motion.dart';
@@ -323,19 +324,84 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   late final _collection = CollectionMotion(vsync: this)..addListener(_rotate);
   List<PlayingCard> _incoming = const [];
   final _unseen = <String>{};
+  final _orders = <bool, List<String>>{};
+  String? _dragId;
+  Offset _liftOrigin = Offset.zero;
+  Offset _liftCenter = Offset.zero;
+  int _edgeDirection = 0;
 
   List<RankStackGroup> _lowerGroups(Set<String> selected) {
     final groups = groupHandByRank(widget.hand, selected);
-    if (widget.grouped) return groups;
-    return [
-      for (final group in groups)
-        for (final card in group.unselectedCards)
-          RankStackGroup(
-            rank: card.rank,
-            selected: const [],
-            unselectedCards: [card],
-          ),
-    ];
+    final slots = widget.grouped
+        ? groups
+        : [
+            for (final group in groups)
+              for (final card in group.unselectedCards)
+                RankStackGroup(
+                  rank: card.rank,
+                  selected: const [],
+                  unselectedCards: [card],
+                ),
+          ];
+    final order = _orders[widget.grouped];
+    if (order == null) return slots;
+    final remaining = {for (final group in slots) _slotId(group): group};
+    return [for (final id in order) ?remaining.remove(id), ...remaining.values];
+  }
+
+  void _stopDrag() {
+    if (_edgeDirection != 0 && _lowerScrollController.hasClients) {
+      _lowerScrollController.jumpTo(_lowerScrollOffset);
+    }
+    _edgeDirection = 0;
+    _dragId = null;
+  }
+
+  void _moveDrag(Offset delta, double width) {
+    if (_dragId == null) return;
+    setState(() => _liftCenter = _liftOrigin + delta);
+    final x = _liftCenter.dx;
+    final direction = x < 32
+        ? -1
+        : x > width - 32
+        ? 1
+        : 0;
+    if (direction == _edgeDirection) return;
+    _edgeDirection = direction;
+    if (!_lowerScrollController.hasClients) return;
+    final position = _lowerScrollController.position;
+    if (direction == 0) {
+      position.jumpTo(position.pixels);
+      return;
+    }
+    final end = direction > 0 ? position.maxScrollExtent : 0.0;
+    final ms = ((end - position.pixels).abs() * 4).round();
+    if (ms > 0) {
+      unawaited(
+        position.animateTo(
+          end,
+          duration: Duration(milliseconds: ms),
+          curve: Curves.linear,
+        ),
+      );
+    }
+  }
+
+  void _drop(List<RankStackGroup> slots) {
+    if (_dragId == null) return;
+    final before = _lowerGroups(widget.selectedCardIds).map(_slotId).toList();
+    final after = slots.map(_slotId).toList();
+    if (before.indexOf(_dragId!) != after.indexOf(_dragId!)) {
+      // Leave temporarily raised cards in their existing positions.
+      final all = _lowerGroups(const {}).map(_slotId).toList();
+      final visible = before.toSet();
+      var i = 0;
+      _orders[widget.grouped] = [
+        for (final id in all) visible.contains(id) ? after[i++] : id,
+      ];
+      GameFeedback.select(context);
+    }
+    setState(_stopDrag);
   }
 
   String _slotId(RankStackGroup group) =>
@@ -366,6 +432,17 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   @override
   void didUpdateWidget(covariant CurvedHandSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.playerView?.playerId != oldWidget.playerView?.playerId) {
+      _orders.clear();
+      _stopDrag();
+    }
+    if (_dragId != null &&
+        (widget.grouped != oldWidget.grouped ||
+            widget.hand.length != oldWidget.hand.length ||
+            !_lowerGroups(widget.selectedCardIds)
+                .any((g) => _slotId(g) == _dragId))) {
+      _stopDrag();
+    }
     if (widget.grouped != oldWidget.grouped) {
       // In-flight coordinates refer to the old arrangement.
       for (final id in _flights.keys.toList()) {
@@ -658,6 +735,38 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
             upperCardWidth / CardSpriteAtlas.cardAspectRatio;
 
         final rankGroups = _lowerGroups(widget.selectedCardIds);
+        final lowerLayout = computeFanLayout(
+          count: rankGroups.length,
+          viewportWidth: viewportWidth,
+          cardWidth: lowerCardWidth,
+          baseTop: 30.0,
+          arcDrop: 18.0,
+          minStep: lowerCardWidth * 0.72,
+          scrollOffset: _lowerScrollOffset,
+          maxStep: lowerCardWidth * 0.82,
+        );
+
+        Offset center(int i) {
+          final slot = lowerLayout.slots[i];
+          return Offset(
+            slot.left - lowerLayout.offset + lowerCardWidth / 2,
+            slot.top + lowerCardHeight / 2,
+          );
+        }
+
+        RankStackGroup? lifted;
+        final source = rankGroups.indexWhere((g) => _slotId(g) == _dragId);
+        if (source >= 0) {
+          var target = 0;
+          for (var i = 1; i < rankGroups.length; i++) {
+            if ((center(i).dx - _liftCenter.dx).abs() <
+                (center(target).dx - _liftCenter.dx).abs()) {
+              target = i;
+            }
+          }
+          lifted = rankGroups.removeAt(source);
+          rankGroups.insert(target, lifted);
+        }
         final pending = <String>{};
         if (_collection.isAnimating) {
           for (var i = 0; i < _incoming.length; i++) {
@@ -715,17 +824,6 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           scrollOffset: _upperScrollOffset,
           maxStep: upperCardWidth * 0.85,
           maxTotalAngle: 0.18,
-        );
-
-        final lowerLayout = computeFanLayout(
-          count: rankGroups.length,
-          viewportWidth: viewportWidth,
-          cardWidth: lowerCardWidth,
-          baseTop: 30.0,
-          arcDrop: 18.0,
-          minStep: lowerCardWidth * 0.72,
-          scrollOffset: _lowerScrollOffset,
-          maxStep: lowerCardWidth * 0.82,
         );
 
         void add(int i) => _handleTapRankStack(
@@ -844,10 +942,29 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                   slot: lowerLayout.slots[i],
                                   lowerCardWidth: lowerCardWidth,
                                   onTap: () => add(i),
+                                  onLift:
+                                      rankGroups.length < 2 ||
+                                          pending.isNotEmpty
+                                      ? null
+                                      : () {
+                                          if (_dragId != null) return;
+                                          GameFeedback.select(context);
+                                          setState(() {
+                                            _dragId = _slotId(rankGroups[i]);
+                                            _liftOrigin = _liftCenter = center(
+                                              i,
+                                            );
+                                          });
+                                        },
+                                  onMove: (details) => _moveDrag(
+                                    details.offsetFromOrigin,
+                                    viewportWidth,
+                                  ),
+                                  onDrop: () => _drop(rankGroups),
                                 ),
                               // Pass 2: Quantity badges always above cards
                               for (var i = 0; i < rankGroups.length; i++)
-                                if (landed(i) > 1)
+                                if (landed(i) > 1 && rankGroups[i] != lifted)
                                   AnimatedPositioned(
                                     key: ValueKey<String>(
                                       'badge_${rankGroups[i].rank.name}',
@@ -885,7 +1002,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                     ),
                                   ),
                               for (var i = 0; i < rankGroups.length; i++)
-                                if (newCounts[i] > 0)
+                                if (newCounts[i] > 0 && rankGroups[i] != lifted)
                                   Positioned(
                                     key: ValueKey(
                                       'received_${_slotId(rankGroups[i])}',
@@ -952,6 +1069,40 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                   },
                 ),
 
+              if (lifted != null)
+                Positioned(
+                  key: const ValueKey('liftedCard'),
+                  left: (_liftCenter.dx - lowerCardWidth / 2).clamp(
+                    0.0,
+                    math.max(0.0, viewportWidth - lowerCardWidth),
+                  ),
+                  top: lowerZoneTop + _liftCenter.dy - lowerCardHeight / 2 - 26,
+                  child: IgnorePointer(
+                    child: Transform.scale(
+                      scale: 1.09,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          PlayingCardWidget(
+                            card: lifted.representative,
+                            width: lowerCardWidth,
+                            isSelected: true,
+                            liftOnSelect: false,
+                          ),
+                          if (lifted.count > 1)
+                            Positioned(
+                              top: -15,
+                              left: 2,
+                              child: CardQuantityBadge(
+                                count: lifted.count,
+                                selected: lifted.selected.length,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               // Unobtrusive Clear control when cards are selected
               if (selectedCards.isNotEmpty)
                 Positioned(
@@ -1047,6 +1198,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required FanSlot slot,
     required double lowerCardWidth,
     required VoidCallback onTap,
+    required VoidCallback? onLift,
+    required GestureLongPressMoveUpdateCallback onMove,
+    required VoidCallback onDrop,
   }) {
     return AnimatedPositioned(
       key: ValueKey<String>('lower_${_slotId(group)}'),
@@ -1063,30 +1217,40 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           child: Opacity(
             opacity: waiting
                 ? 0
+                : _dragId == _slotId(group)
+                ? .15
                 : group.unselectedCards.isEmpty
                 ? 0.35
                 : 1,
             child: IgnorePointer(
               ignoring: waiting,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    width: 3,
-                    color: highlighted ? kCardClubGreen : Colors.transparent,
+              child: GestureDetector(
+                onLongPressStart: onLift == null ? null : (_) => onLift(),
+                onLongPressMoveUpdate: onLift == null ? null : onMove,
+                onLongPressEnd: onLift == null ? null : (_) => onDrop(),
+                onLongPressCancel: () {
+                  if (_dragId == _slotId(group)) setState(_stopDrag);
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      width: 3,
+                      color: highlighted ? kCardClubGreen : Colors.transparent,
+                    ),
+                    color: highlighted
+                        ? kCardClubGreen.withValues(alpha: 0.14)
+                        : Colors.transparent,
                   ),
-                  color: highlighted
-                      ? kCardClubGreen.withValues(alpha: 0.14)
-                      : Colors.transparent,
-                ),
-                child: PlayingCardWidget(
-                  card: group.representative,
-                  width: lowerCardWidth,
-                  isSelected: false,
-                  liftOnSelect: false,
-                  minimalHighlight: true,
-                  onTap: onTap,
+                  child: PlayingCardWidget(
+                    card: group.representative,
+                    width: lowerCardWidth,
+                    isSelected: false,
+                    liftOnSelect: false,
+                    minimalHighlight: true,
+                    onTap: onTap,
+                  ),
                 ),
               ),
             ),

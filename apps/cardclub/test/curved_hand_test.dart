@@ -52,6 +52,86 @@ void main() {
   });
 
   group('CurvedHandSurface widget interactions & animations', () {
+    for (final grouped in [true, false]) {
+      testWidgets('long press reorders without selecting, grouped=$grouped', (
+        tester,
+      ) async {
+        final selected = <String>{};
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CurvedHandSurface(
+                hand: _sampleGroupedHand(),
+                grouped: grouped,
+                selectedCardIds: selected,
+                onSelectionChanged: selected.addAll,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final from = find.byKey(
+          ValueKey(grouped ? 'lower_queen' : 'lower_card_q1'),
+        );
+        final to = find.byKey(
+          ValueKey(grouped ? 'lower_ace' : 'lower_card_a1'),
+        );
+        final start = tester.getCenter(from);
+        final end = tester.getCenter(to);
+        final finger = await tester.startGesture(start);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('liftedCard')), findsOneWidget);
+        await finger.moveTo(end);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('liftedCard')), findsNothing);
+        expect(tester.getCenter(from).dx, closeTo(end.dx, 1));
+        expect(tester.getCenter(to).dx, greaterThan(end.dx));
+        expect(selected, isEmpty);
+        await tester.tap(from);
+        expect(selected, grouped ? {'q1', 'q2', 'q3'} : {'q1'});
+        await tester.pumpAndSettle();
+      });
+    }
+    testWidgets('holding a lifted ace near the edge reaches the last rank', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: CurvedHandSurface(
+                hand: [
+                  for (final r in Rank.values) _card(r.name, Suit.spades, r),
+                ],
+                selectedCardIds: const {},
+                onSelectionChanged: (_) => fail('unexpected tap'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final ace = find.byKey(const ValueKey('lower_ace'));
+      final start = tester.getCenter(ace);
+      final finger = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      await finger.moveTo(Offset(350, start.dy));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(ace).dx, inInclusiveRange(245, 360));
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('lower_king'))).dx,
+        lessThan(tester.getCenter(ace).dx),
+      );
+    });
     testWidgets('swipe rotates cards through the fixed crown and snaps', (
       tester,
     ) async {
