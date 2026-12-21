@@ -94,7 +94,7 @@ class _MasterTableState extends State<MasterTableView>
         publicView.lastPlayedByPlayerId != null) {
       _start(
         _Action.play,
-        publicView.lastPlayCount,
+        publicView.pileCount - before.pileCount,
         560,
         seat: publicView.lastPlayedByPlayerId,
       );
@@ -110,6 +110,17 @@ class _MasterTableState extends State<MasterTableView>
   void dispose() {
     _motion.dispose();
     super.dispose();
+  }
+
+  // Share the same timeline between airborne cards and settled layers.
+  double _flightTime(int i) {
+    final span = _quantity == 1
+        ? 0.0
+        : _action == _Action.deal
+        ? .76
+        : .32;
+    final delay = span * i / math.max(1, _quantity - 1);
+    return (_motion.value - delay) / (1 - span);
   }
 
   Widget _backs(BuildContext context, Widget? child) {
@@ -223,35 +234,53 @@ class _MasterTableState extends State<MasterTableView>
         ],
       );
     }
-    final dealing = action == _Action.deal;
-    final span = dealing ? 0.76 : .32;
+    final playing = action == _Action.play;
+    final discarding = action == _Action.discard;
+    final pileScale =
+        (pile.localToGlobal(
+                  pile.size.center(Offset.zero) + const Offset(1, 0),
+                  ancestor: root,
+                ) -
+                from)
+            .distance;
     final cards = <Widget>[];
     for (var i = 0; i < _quantity; i++) {
-      final delay = _quantity == 1 ? 0.0 : span * i / (_quantity - 1);
-      final t = (_motion.value - delay) / (1 - span);
+      final t = _flightTime(i);
       if (t < 0) break;
       if (t >= 1) continue;
+      final pose = pilePose(
+        playing
+            ? publicView.pileCount - _quantity + i
+            : discarding
+            ? _quantity - 1 - i
+            : 0,
+      );
+      final resting = from + pose.offset * pileScale;
       final target = switch (action) {
         _Action.deal => centerOf(
           publicView.players[i % publicView.players.length].playerId,
         ),
         _Action.discard => Offset(root.size.width + 45, from.dy + 35),
-        _ => from,
+        _ => resting,
       };
-      final p = CollectionMotion.point(
-        action == _Action.play ? to : from,
-        target,
-        t,
-      );
+      final p = CollectionMotion.point(playing ? to : resting, target, t);
+      final lift = playing
+          ? math.sin(math.pi * ((t - .77) / .23).clamp(0.0, 1.0))
+          : 0.0;
+      final scale = playing
+          ? (.5 + .5 * Curves.easeOut.transform(t) - .055 * lift) * pileScale
+          : discarding
+          ? pileScale * (1 - .4 * t)
+          : .65 - .4 * t;
       cards.add(
         Positioned(
           key: ValueKey('${action.name}_$i'),
           left: p.dx - 38,
-          top: p.dy - 41,
+          top: p.dy - 41 - lift * 1.8,
           child: Transform.rotate(
-            angle: (1 - t) * .25,
+            angle: pose.angle + (discarding ? t : 1 - t) * .25,
             child: Transform.scale(
-              scale: dealing ? 0.65 - .4 * t : .5 + .42 * t,
+              scale: scale,
               child: const TableFan(count: 1, pile: true),
             ),
           ),
@@ -443,10 +472,21 @@ class _MasterTableState extends State<MasterTableView>
 
   Widget _pileCards() => KeyedSubtree(
     key: _pile,
-    child: TableFan(
-      key: const ValueKey('tablePile'),
-      count: publicView.pileCount,
-      pile: true,
+    child: AnimatedBuilder(
+      animation: _motion,
+      builder: (_, _) {
+        var count = publicView.pileCount;
+        if (_motion.isAnimating &&
+            (_action == _Action.play || _action == _Action.discard)) {
+          final playing = _action == _Action.play;
+          count = playing ? count - _quantity : _quantity;
+          for (var i = 0; i < _quantity; i++) {
+            if (_flightTime(i) < (playing ? 1 : 0)) break;
+            count += playing ? 1 : -1;
+          }
+        }
+        return TablePile(key: const ValueKey('tablePile'), count: count);
+      },
     ),
   );
 

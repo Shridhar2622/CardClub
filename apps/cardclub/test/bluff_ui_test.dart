@@ -200,8 +200,21 @@ void main() {
       ),
     );
     expect(find.byKey(const ValueKey('play_0')), findsOneWidget);
+    final bottom = find.byKey(const ValueKey('pileLayer_0'));
+    final second = find.byKey(const ValueKey('pileLayer_1'));
+    expect(bottom, findsNothing);
+    await tester.pump(const Duration(milliseconds: 270));
+    expect(bottom, findsOneWidget);
+    expect(second, findsNothing);
+    expect(find.byKey(const ValueKey('play_1')), findsOneWidget);
+    Offset center(Finder layer) => tester.getCenter(
+      find.descendant(of: layer, matching: find.byType(CardBack)),
+    );
+    final anchor = center(bottom);
     await tester.pumpAndSettle();
     await tester.pumpWidget(table());
+    expect(center(bottom), anchor);
+    expect(center(second), isNot(anchor));
     expect(find.byKey(const ValueKey('play_0')), findsNothing);
     await advance(const PassAction(playerId: 'B'));
     expect(find.text('PASS'), findsOneWidget);
@@ -210,6 +223,8 @@ void main() {
     expect(find.byKey(const ValueKey('discard_0')), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('discard_0')), findsNothing);
+    expect(bottom, findsNothing);
+    expect(second, findsNothing);
   });
 
   testWidgets(

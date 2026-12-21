@@ -49,6 +49,51 @@ class TableFelt extends CustomPainter {
   bool shouldRepaint(TableFelt oldDelegate) => oldDelegate.oval != oval;
 }
 
+/// Stable placement by public play order, independent of card identity.
+({Offset offset, double angle}) pilePose(int index) {
+  if (index == 0) return (offset: Offset.zero, angle: 0.0);
+  return (
+    offset: Offset(
+      6 * math.sin(index * 2.14),
+      2 * math.cos(index * 1.7) - math.min(index, 10) * .55,
+    ),
+    angle: .235 * math.sin(index * 1.92),
+  );
+}
+
+class TablePile extends StatelessWidget {
+  const TablePile({super.key, required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count == 0) return const TableFan(count: 0, pile: true);
+    // Bound overdraw on large multi-deck piles. Keep the bottom as a base.
+    return SizedBox(
+      width: 76,
+      height: 82,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          for (final i in [
+            0,
+            for (var j = math.max(1, count - 11); j < count; j++) j,
+          ])
+            Transform.translate(
+              key: ValueKey('pileLayer_$i'),
+              offset: pilePose(i).offset,
+              child: Transform.rotate(
+                angle: pilePose(i).angle,
+                child: const TableFan(count: 1, pile: true),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// An illustrative fan. It receives only a public quantity.
 class TableFan extends StatelessWidget {
   const TableFan({super.key, required this.count, this.pile = false});
@@ -85,7 +130,7 @@ class TableFan extends StatelessWidget {
                     border: Border.all(
                       color: count == 0
                           ? Colors.white30
-                          : const Color(0xffede0bd),
+                          : const Color(0xfffff9ea),
                       width: pile ? 2 : 1,
                     ),
                     boxShadow: count == 0

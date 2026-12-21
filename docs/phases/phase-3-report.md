@@ -196,3 +196,8 @@ Phone check pending. With A, 2, 2, Q, Q, Q, K verify badges over 2 and Q while s
 Added all 13 supplied backs to Game feedback, defaulting to design 8. Android remembers the local selection. Privacy, table fans, pile and face-down motion share one design. No protocol or architecture changes.
 35 Flutter and 53 Dart tests passed, both analyzers clean. Debug APK built and atlas entry verified.
 Phone check pending. Choose the last back, hide the hand, play and challenge, then relaunch and verify the same back without adjacent design edges.
+
+## Step D - 3D.3
+Master Table flights settle individually into stable, offset layers with visible edges, shadows and a small bounce. Discards lift from the top. For large piles the renderer retains the base and latest 11 layers. Public counts remain exact.
+35 Flutter and 53 Dart tests passed, both analyzers clean. No protocol changes or new ADRs.
+Phone check pending. Play two cards, add a second batch, then pass around. Check landing alignment and pile clearing on compact and dedicated tables.
