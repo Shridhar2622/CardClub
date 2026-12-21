@@ -402,6 +402,18 @@ void main() {
         find.descendant(of: badge, matching: find.text('2')),
         findsOneWidget,
       );
+      await tester.tap(find.byTooltip('Show individual cards'));
+      await tester.pumpAndSettle();
+      expect(badge, findsNothing);
+      expect(find.byKey(const ValueKey('received_card_ace1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('lower_card_ace2')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('upper_ace2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lower_card_ace1')), findsOneWidget);
+      await tester.tap(find.byTooltip('Group by rank'));
+      await tester.pumpAndSettle();
+      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('+1'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('lower_ace')));
       await tester.pumpAndSettle();
       expect(find.text('+1'), findsNothing);

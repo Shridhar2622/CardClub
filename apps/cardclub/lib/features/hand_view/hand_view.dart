@@ -41,6 +41,7 @@ class HandView extends StatefulWidget {
 
 class _HandViewState extends State<HandView> {
   final Set<String> _selectedCardIds = <String>{};
+  bool _grouped = true;
   Rank? _selectedEmptyPileRank;
 
   @override
@@ -90,7 +91,21 @@ class _HandViewState extends State<HandView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            _buildTurnPill(pv, pub, isMyTurn),
+            Row(
+              children: [
+                Expanded(child: _buildTurnPill(pv, pub, isMyTurn)),
+                IconButton(
+                  tooltip: _grouped ? 'Show individual cards' : 'Group by rank',
+                  onPressed: () => setState(() => _grouped = !_grouped),
+                  icon: Icon(
+                    _grouped
+                        ? Icons.view_column_outlined
+                        : Icons.layers_outlined,
+                    color: kCardClubGreen,
+                  ),
+                ),
+              ],
+            ),
             if (pv.lastChallengeReveal != null &&
                 pub.lastChallengeSummary != null &&
                 !isActivePile) ...<Widget>[
@@ -233,6 +248,7 @@ class _HandViewState extends State<HandView> {
     return CurvedHandSurface(
       key: ValueKey(widget.playerView.playerId),
       playerView: widget.playerView,
+      grouped: _grouped,
       hand: hand,
       selectedCardIds: _selectedCardIds,
       onSelectionChanged: (nextSelected) {

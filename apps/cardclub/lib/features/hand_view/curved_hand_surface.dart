@@ -80,7 +80,7 @@ class FanLayout {
   final List<FanSlot> slots;
 }
 
-/// Keep a dimmed control for fully selected groups so minus stays available.
+/// Keep a dimmed placeholder for fully selected duplicate ranks.
 List<RankStackGroup> groupHandByRank(
   List<PlayingCard> hand,
   Set<String> selectedCardIds,
@@ -292,6 +292,7 @@ class CurvedHandSurface extends StatefulWidget {
   const CurvedHandSurface({
     super.key,
     this.playerView,
+    this.grouped = true,
     required this.hand,
     required this.selectedCardIds,
     required this.onSelectionChanged,
@@ -302,6 +303,9 @@ class CurvedHandSurface extends StatefulWidget {
 
   /// Local projection for detecting a live challenge collection.
   final BluffPlayerView? playerView;
+
+  /// Collapse duplicate ranks into one selectable stack.
+  final bool grouped;
 
   /// Currently selected `cardId`s.
   final Set<String> selectedCardIds;
@@ -319,6 +323,27 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   late final _collection = CollectionMotion(vsync: this)..addListener(_rotate);
   List<PlayingCard> _incoming = const [];
   final _unseen = <String>{};
+
+  List<RankStackGroup> _lowerGroups(Set<String> selected) {
+    final groups = groupHandByRank(widget.hand, selected);
+    if (widget.grouped) return groups;
+    return [
+      for (final group in groups)
+        for (final card in group.unselectedCards)
+          RankStackGroup(
+            rank: card.rank,
+            selected: const [],
+            unselectedCards: [card],
+          ),
+    ];
+  }
+
+  String _slotId(RankStackGroup group) =>
+      widget.grouped ? group.rank.name : 'card_${group.representative.cardId}';
+
+  bool _targets(RankStackGroup group, PlayingCard card) => widget.grouped
+      ? group.rank == card.rank
+      : group.representative.cardId == card.cardId;
 
   final ScrollController _upperScrollController = ScrollController();
   final ScrollController _lowerScrollController = ScrollController();
@@ -341,6 +366,12 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   @override
   void didUpdateWidget(covariant CurvedHandSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.grouped != oldWidget.grouped) {
+      // In-flight coordinates refer to the old arrangement.
+      for (final id in _flights.keys.toList()) {
+        _removeFlight(id);
+      }
+    }
     final validIds = widget.hand.map((c) => c.cardId).toSet();
     final before = oldWidget.playerView;
     final after = widget.playerView;
@@ -517,7 +548,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
 
     final nextSelected = <String>{...widget.selectedCardIds}
       ..remove(card.cardId);
-    final nextGroups = groupHandByRank(widget.hand, nextSelected);
+    final nextGroups = _lowerGroups(nextSelected);
     final nextLowerLayout = computeFanLayout(
       count: nextGroups.length,
       viewportWidth: viewportWidth,
@@ -529,7 +560,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       maxStep: lowerCardWidth * 0.82,
     );
 
-    final targetGroupIndex = nextGroups.indexWhere((g) => g.rank == card.rank);
+    final targetGroupIndex = nextGroups.indexWhere((g) => _targets(g, card));
     if (targetGroupIndex >= 0) {
       final targetSlot = nextLowerLayout.slots[targetGroupIndex];
       _launchFlight(
@@ -562,7 +593,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     GameFeedback.select(context);
 
     final emptySelection = <String>{};
-    final nextGroups = groupHandByRank(widget.hand, emptySelection);
+    final nextGroups = _lowerGroups(emptySelection);
     final nextLowerLayout = computeFanLayout(
       count: nextGroups.length,
       viewportWidth: viewportWidth,
@@ -581,9 +612,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     for (var i = 0; i < countToAnimate; i++) {
       final card = currentUpperCards[i];
       final sourceSlot = currentUpperLayout.slots[i];
-      final targetGroupIndex = nextGroups.indexWhere(
-        (g) => g.rank == card.rank,
-      );
+      final targetGroupIndex = nextGroups.indexWhere((g) => _targets(g, card));
       if (targetGroupIndex < 0) continue;
       final targetSlot = nextLowerLayout.slots[targetGroupIndex];
       _launchFlight(
@@ -628,7 +657,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         final upperCardHeight =
             upperCardWidth / CardSpriteAtlas.cardAspectRatio;
 
-        final rankGroups = groupHandByRank(widget.hand, widget.selectedCardIds);
+        final rankGroups = _lowerGroups(widget.selectedCardIds);
         final pending = <String>{};
         if (_collection.isAnimating) {
           for (var i = 0; i < _incoming.length; i++) {
@@ -859,7 +888,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                 if (newCounts[i] > 0)
                                   Positioned(
                                     key: ValueKey(
-                                      'received_${rankGroups[i].rank.name}',
+                                      'received_${_slotId(rankGroups[i])}',
                                     ),
                                     left: lowerLayout.slots[i].left,
                                     top:
@@ -974,7 +1003,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     double zoneTop,
   ) {
     final card = _incoming[index];
-    final target = layout.slots[groups.indexWhere((g) => g.rank == card.rank)];
+    final target = layout.slots[groups.indexWhere((g) => _targets(g, card))];
     final t = _collection.progress(index);
     final left = target.left - layout.offset;
     final x = left.clamp(0.0, width - cardWidth);
@@ -1020,7 +1049,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required VoidCallback onTap,
   }) {
     return AnimatedPositioned(
-      key: ValueKey<String>('lower_${group.rank.name}'),
+      key: ValueKey<String>('lower_${_slotId(group)}'),
       duration: _motion(_lowerScrollController),
       curve: Curves.easeOutCubic,
       left: slot.left,

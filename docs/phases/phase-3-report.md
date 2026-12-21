@@ -201,3 +201,8 @@ Phone check pending. Choose the last back, hide the hand, play and challenge, th
 Master Table flights settle individually into stable, offset layers with visible edges, shadows and a small bounce. Discards lift from the top. For large piles the renderer retains the base and latest 11 layers. Public counts remain exact.
 35 Flutter and 53 Dart tests passed, both analyzers clean. No protocol changes or new ADRs.
 Phone check pending. Play two cards, add a second batch, then pass around. Check landing alignment and pile clearing on compact and dedicated tables.
+
+## Step D - 3D.5
+The button beside the turn label switches between grouped ranks (default) and individual cards in the circular fan. Selection, return targets and received markers track physical card IDs.
+35 Flutter and 53 Dart tests passed. Both analyzers clean. No protocol changes or new ADRs.
+Phone check pending. Toggle with a partial selection, scroll a large hand, and verify newly received highlights on both views.
