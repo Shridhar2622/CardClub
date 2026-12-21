@@ -48,6 +48,7 @@ class _MasterTableState extends State<MasterTableView>
   String? _recipient;
   _Action? _action;
   int _quantity = 0;
+  TablePile? _settled;
   bool _initialized = false;
 
   @override
@@ -374,7 +375,9 @@ class _MasterTableState extends State<MasterTableView>
         ),
         Positioned.fill(
           child: IgnorePointer(
-            child: AnimatedBuilder(animation: _motion, builder: _backs),
+            child: RepaintBoundary(
+              child: AnimatedBuilder(animation: _motion, builder: _backs),
+            ),
           ),
         ),
       ],
@@ -485,7 +488,10 @@ class _MasterTableState extends State<MasterTableView>
             count += playing ? 1 : -1;
           }
         }
-        return TablePile(key: const ValueKey('tablePile'), count: count);
+        if (_settled?.count != count) {
+          _settled = TablePile(key: const ValueKey('tablePile'), count: count);
+        }
+        return _settled!;
       },
     ),
   );

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:cardclub/features/hand_view/card_back.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,13 +23,16 @@ class TableFelt extends CustomPainter {
     canvas.drawRect(rect, fill);
     final random = math.Random(31);
     final grain = Paint()..color = const Color(0x12ddfff1);
+    final lines = <Offset>[];
     for (var i = 0; i < math.min(9000, size.width * size.height / 32); i++) {
       final p = Offset(
         random.nextDouble() * size.width,
         random.nextDouble() * size.height,
       );
-      canvas.drawLine(p, p + const Offset(1, .6), grain);
+      lines.add(p);
+      lines.add(p + const Offset(1, .6));
     }
+    canvas.drawPoints(ui.PointMode.lines, lines, grain);
     if (!oval) return;
     final rail = Paint()..style = PaintingStyle.stroke;
     for (final (inset, width, color) in [
@@ -138,7 +142,6 @@ class TableFan extends StatelessWidget {
                         : const [
                             BoxShadow(
                               color: Colors.black38,
-                              blurRadius: 3,
                               offset: Offset(1, 2),
                             ),
                           ],

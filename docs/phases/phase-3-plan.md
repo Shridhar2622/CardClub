@@ -110,3 +110,14 @@ Verify and report each unit before proceeding. Keep Android multiplayer sign-off
 - [x] 3D.8 Improve phone spacing and action visibility.
 
 Implement 3D.4 alongside 3D.1 because both replace the same badge controls.
+
+## Step E - Approved phone performance pass
+
+The realme RMX3761 reported a 16.67 ms refresh interval. The running debug build showed clusters of 33–50 ms presentation intervals. The sample includes idle gaps and cannot identify the cause. Android gfxinfo captured only three frames, so use Flutter frame timings and surface presentation data for gameplay.
+
+- [x] 3E.1 With the phone owner ready to end the debug session, run profile mode on the same device. Repeat a fixed seed and speed, warm up, then record three comparable runs of dealing, fan scrolling, selection, pile growth and collection. Separate idle time. Compare build and raster p50/p95, frames over budget and memory.
+- [x] 3E.2 If UI work dominates, avoid regrouping and sorting hands on every scroll and collection tick. Cache by card IDs, rank, suit, selection and order. Keep only visible cards and a buffer active in long fans. Preserve drag targets and incoming highlights.
+- [x] 3E.3 If table work dominates, reuse settled pile layers between landings. Isolate flight repaints. Benchmark drawing one back directly from the shared sheet against clipping the full sheet per card. Keep all 13 backs and private projection boundaries.
+- [x] 3E.4 Repeat each measurement after each change. Keep measured improvements only. Check cold and warm starts, large hands, privacy and reduced motion. Run all tests and analyzers. Document results and remaining slow frames before device sign-off.
+
+Target smooth active animation at 60 Hz, with UI and raster stages each inside 16.67 ms. No game rule, protocol or networking changes.

@@ -52,6 +52,51 @@ void main() {
   });
 
   group('CurvedHandSurface widget interactions & animations', () {
+    testWidgets('large individual fans mount a window and expose both ends', (
+      tester,
+    ) async {
+      final hand = [
+        for (final rank in Rank.values)
+          for (final suit in Suit.values)
+            _card('${rank.name}-${suit.name}', suit, rank),
+      ];
+      for (final raised in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                child: CurvedHandSurface(
+                  key: ValueKey(raised),
+                  grouped: false,
+                  hand: hand,
+                  selectedCardIds: raised
+                      ? hand.map((c) => c.cardId).toSet()
+                      : {},
+                  onSelectionChanged: (_) =>
+                      fail('scrolling changed selection'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        List<String> mountedCards() => tester
+            .widgetList<PlayingCardWidget>(find.byType(PlayingCardWidget))
+            .map((w) => w.card.cardId)
+            .toList();
+        expect(mountedCards().length, lessThan(20));
+        expect(mountedCards().first, hand.first.cardId);
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable))
+            .position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(mountedCards().length, lessThan(20));
+        expect(mountedCards().last, hand.last.cardId);
+        expect(mountedCards(), isNot(contains(hand.first.cardId)));
+      }
+    });
     for (final grouped in [true, false]) {
       testWidgets('long press reorders without selecting, grouped=$grouped', (
         tester,

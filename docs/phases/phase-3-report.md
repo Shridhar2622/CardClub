@@ -223,3 +223,25 @@ The portrait split starts at 32%. Empty selection space collapses to a gesture h
 Pending device checks before sign-off
 - Play a complete match and rematch between an Android emulator and phone. Check hidden hands and challenge collection.
 - Check small-screen scrolling, declaration access, privacy, bot tools, sorting and drag feel with a large hand.
+
+## Step E - Android performance
+
+Measured on a realme RMX3761 at 60 Hz using the standalone Flutter profile entry point. From apps/cardclub run "flutter run --profile -t tool/profile_hand.dart" on an unlocked physical phone. Capture CCBench lines from Flutter logs. Run "flutter run --profile -t lib/main.dart" afterward to restore normal launch. The benchmark is excluded from the normal app.
+
+Seed 321, four seats, two decks, 26 individual cards, compact table. One warm-up followed by three runs. Each run deals, scrolls out and back, selects a card and resets the selection, plays three four-card batches and challenges. The harness drives the actual hand surface and table using projections, without bot think time, network traffic or the surrounding lobby. Idle gaps do not generate frame samples. Phase boundaries use delays for batched frame delivery. These are stage times, not input latency or presentation FPS.
+
+Median of the three warm per-run 95th percentiles in milliseconds. Over counts frames where either build or raster took more than 16.667 ms, pooled across runs.
+
+| Activity | UI before / after | Raster before / after | Over before | Over after |
+|---|---|---|---|---|
+| Deal | 8.80 / 5.66 | 17.71 / 14.66 | 33/279 | 4/284 |
+| Scroll | 9.81 / 5.11 | 19.57 / 14.96 | 47/429 | 30/426 |
+| Select | 7.01 / 5.33 | 16.10 / 13.87 | 7/107 | 2/111 |
+| Pile | 6.09 / 3.27 | 18.12 / 12.60 | 22/310 | 4/314 |
+| Collect | 9.25 / 5.57 | 17.73 / 15.57 | 41/694 | 14/657 |
+
+- Baseline 150/1819 (8.25%). Table-only experiment 217/1765 (12.29%). Combined 54/1792 (3.01%). Tested table work first because raster time dominated. Results describe the combined patch, not individual effects.
+- Reuse settled layers, isolate moving backs, batch felt grain, paint the chosen back directly from a shared sheet, and use offset shadows without per-card blur. Cache sorted hand data between parent updates. Fans over 13 slots mount only nearby cards plus a drag buffer. Selection, pending landings and manual order remain keyed by card identity.
+- Post-run process PSS snapshots were 195091 KB before and 162036 KB after. These are not peak measurements. Cold deal still stutters (16/16 over before, 18/31 after). Warm scrolling varied from 27/130 over to 0/148. No guarantee of steady 60 FPS.
+- Both analyzers clean. 42 Flutter and 53 Dart tests passed. Full-deck test covers both ends of individual and raised fans. No architecture or protocol changes.
+- Manual sign-off pending. Check card-back sharpness, shadows, privacy and edge dragging during a real match. Verify challenge collection, full multiplayer match and rematch with emulator and phone.

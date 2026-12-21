@@ -330,6 +330,10 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   List<PlayingCard> _incoming = const [];
   final _unseen = <String>{};
   final _orders = <bool, List<String>>{};
+  // Parent updates cover hand, selection, sort and mode changes. Scroll and
+  // animation ticks only need geometry, not another sort of the same cards.
+  List<RankStackGroup>? _lowerCache;
+  List<PlayingCard>? _upperCache;
 
   // Track the entire hand, including raised cards, in both manual layouts.
   // Existing ranks retain their slots. New ranks or cards join at the end.
@@ -423,6 +427,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       _orders[widget.grouped] = [
         for (final id in all) visible.contains(id) ? after[i++] : id,
       ];
+      _lowerCache = null;
       GameFeedback.select(context);
     }
     setState(_stopDrag);
@@ -456,6 +461,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   @override
   void didUpdateWidget(covariant CurvedHandSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _lowerCache = null;
+    _upperCache = null;
     if (widget.playerView?.playerId != oldWidget.playerView?.playerId) {
       _orders.clear();
       _stopDrag();
@@ -764,7 +771,11 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         final upperCardHeight =
             upperCardWidth / CardSpriteAtlas.cardAspectRatio;
 
-        final rankGroups = _lowerGroups(widget.selectedCardIds);
+        final cached = _lowerCache ??= _lowerGroups(widget.selectedCardIds);
+        // Drag previews and partial landings mutate the temporary list only.
+        final rankGroups = _dragId != null || _collection.isAnimating
+            ? cached.toList()
+            : cached;
         final lowerLayout = computeFanLayout(
           count: rankGroups.length,
           viewportWidth: viewportWidth,
@@ -833,7 +844,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                       .where((c) => _unseen.contains(c.cardId))
                       .length,
         ];
-        final selectedCards = orderedSelectedCards(
+        final selectedCards = _upperCache ??= orderedSelectedCards(
           widget.hand,
           widget.selectedCardIds,
         );
@@ -858,6 +869,19 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           maxTotalAngle: 0.18,
         );
 
+        // Leave two card widths beyond either edge for fast swipes.
+        bool visible(FanLayout layout, int i, double width) {
+          if (layout.slots.length <= 13) return true;
+          final x = layout.slots[i].left - layout.offset;
+          return x >= -3 * width && x <= viewportWidth + 2 * width;
+        }
+
+        final lowerIndices = [
+          for (var i = 0; i < rankGroups.length; i++)
+            if (visible(lowerLayout, i, lowerCardWidth) ||
+                rankGroups[i] == lifted)
+              i,
+        ];
         void add(int i) => _handleTapRankStack(
           group: rankGroups[i],
           sourceSlot: lowerLayout.slots[i],
@@ -899,53 +923,62 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                           height: upperZoneHeight,
                           child: Stack(
                             clipBehavior: Clip.none,
-                            children: List<Widget>.generate(
-                              selectedCards.length,
-                              (i) {
-                                final card = selectedCards[i];
-                                final slot = upperLayout.slots[i];
-                                final inFlight =
-                                    _flights[card.cardId]?.toSelected ?? false;
-                                return AnimatedPositioned(
-                                  key: ValueKey<String>('upper_${card.cardId}'),
-                                  duration: _motion(_upperScrollController),
-                                  curve: Curves.easeOutCubic,
-                                  left: slot.left,
-                                  top: slot.top,
-                                  child: AnimatedRotation(
+                            children: upperLayout.slots
+                                .where(
+                                  (slot) => visible(
+                                    upperLayout,
+                                    slot.index,
+                                    upperCardWidth,
+                                  ),
+                                )
+                                .map<Widget>((slot) {
+                                  final i = slot.index;
+                                  final card = selectedCards[i];
+                                  final inFlight =
+                                      _flights[card.cardId]?.toSelected ??
+                                      false;
+                                  return AnimatedPositioned(
+                                    key: ValueKey<String>(
+                                      'upper_${card.cardId}',
+                                    ),
                                     duration: _motion(_upperScrollController),
                                     curve: Curves.easeOutCubic,
-                                    turns: slot.angle / (2 * math.pi),
-                                    child: Transform.scale(
-                                      scale: slot.scale,
-                                      child: Opacity(
-                                        opacity: inFlight ? 0.0 : 1.0,
-                                        child: PlayingCardWidget(
-                                          card: card,
-                                          width: upperCardWidth,
-                                          isSelected: true,
-                                          liftOnSelect: false,
-                                          minimalHighlight: true,
-                                          onTap: () => _handleTapSelectedCard(
+                                    left: slot.left,
+                                    top: slot.top,
+                                    child: AnimatedRotation(
+                                      duration: _motion(_upperScrollController),
+                                      curve: Curves.easeOutCubic,
+                                      turns: slot.angle / (2 * math.pi),
+                                      child: Transform.scale(
+                                        scale: slot.scale,
+                                        child: Opacity(
+                                          opacity: inFlight ? 0.0 : 1.0,
+                                          child: PlayingCardWidget(
                                             card: card,
-                                            sourceSlot: slot,
-                                            viewportWidth: viewportWidth,
-                                            lowerCardWidth: lowerCardWidth,
-                                            lowerZoneTop:
-                                                selectedCards.length == 1
-                                                ? upperZoneTop +
-                                                      _emptyUpperHeight +
-                                                      2
-                                                : lowerZoneTop,
-                                            upperZoneTop: upperZoneTop,
+                                            width: upperCardWidth,
+                                            isSelected: true,
+                                            liftOnSelect: false,
+                                            minimalHighlight: true,
+                                            onTap: () => _handleTapSelectedCard(
+                                              card: card,
+                                              sourceSlot: slot,
+                                              viewportWidth: viewportWidth,
+                                              lowerCardWidth: lowerCardWidth,
+                                              lowerZoneTop:
+                                                  selectedCards.length == 1
+                                                  ? upperZoneTop +
+                                                        _emptyUpperHeight +
+                                                        2
+                                                  : lowerZoneTop,
+                                              upperZoneTop: upperZoneTop,
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
-                            ),
+                                  );
+                                })
+                                .toList(),
                           ),
                         ),
                       ),
@@ -971,7 +1004,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                             clipBehavior: Clip.none,
                             children: <Widget>[
                               // Pass 1: Rank stack cards
-                              for (var i = 0; i < rankGroups.length; i++)
+                              for (final i in lowerIndices)
                                 _buildLowerStackCard(
                                   group: rankGroups[i],
                                   waiting: landed(i) == 0,
@@ -1000,7 +1033,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                   onDrop: () => _drop(rankGroups),
                                 ),
                               // Pass 2: Quantity badges always above cards
-                              for (var i = 0; i < rankGroups.length; i++)
+                              for (final i in lowerIndices)
                                 if (landed(i) > 1 && rankGroups[i] != lifted)
                                   AnimatedPositioned(
                                     key: ValueKey<String>(
@@ -1038,7 +1071,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                       ),
                                     ),
                                   ),
-                              for (var i = 0; i < rankGroups.length; i++)
+                              for (final i in lowerIndices)
                                 if (newCounts[i] > 0 && rankGroups[i] != lifted)
                                   Positioned(
                                     key: ValueKey(

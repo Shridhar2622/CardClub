@@ -154,7 +154,6 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
               : <BoxShadow>[
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 4,
                     offset: const Offset(0, 2),
                   ),
                 ],
