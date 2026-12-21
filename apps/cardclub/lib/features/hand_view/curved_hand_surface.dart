@@ -225,7 +225,7 @@ class CardQuantityBadge extends StatelessWidget {
   /// Creates a quantity badge for a rank stack (`count > 1`).
   const CardQuantityBadge({super.key, required this.count, this.selected = 0});
 
-  /// Selected quantity when a different group has focus.
+  /// Number of cards currently raised from this rank.
   final int selected;
 
   /// Number of cards in the stack.
@@ -316,7 +316,6 @@ class CurvedHandSurface extends StatefulWidget {
 class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     with TickerProviderStateMixin {
   static const int _maxSimultaneousFlights = 12;
-  Rank? _activeRank;
   late final _collection = CollectionMotion(vsync: this)..addListener(_rotate);
   List<PlayingCard> _incoming = const [];
   final _unseen = <String>{};
@@ -342,11 +341,6 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   @override
   void didUpdateWidget(covariant CurvedHandSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.hand.any(
-      (c) => c.rank == _activeRank && widget.selectedCardIds.contains(c.cardId),
-    )) {
-      _activeRank = null;
-    }
     final validIds = widget.hand.map((c) => c.cardId).toSet();
     final before = oldWidget.playerView;
     final after = widget.playerView;
@@ -458,7 +452,6 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       _lowerScrollController.hasClients ? _lowerScrollController.offset : 0.0;
 
   void _handleTapRankStack({
-    bool all = false,
     required RankStackGroup group,
     required FanSlot sourceSlot,
     required double viewportWidth,
@@ -467,13 +460,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required double upperZoneTop,
   }) {
     _acknowledge(group);
-    if (group.count > 1 && _activeRank != group.rank) {
-      setState(() => _activeRank = group.rank);
-      if (!all && group.selected.isNotEmpty) return;
-    }
     if (group.unselectedCards.isEmpty) return;
     GameFeedback.select(context);
-    final adding = all ? group.unselectedCards : group.unselectedCards.take(1);
+    final adding = group.unselectedCards;
     final nextSelected = <String>{
       ...widget.selectedCardIds,
       ...adding.map((c) => c.cardId),
@@ -509,7 +498,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         toAngle: targetSlot.angle,
         toScale: 1.0,
         toSelected: true,
-        duration: Duration(milliseconds: all ? 320 : 210),
+        duration: Duration(milliseconds: adding.length > 1 ? 320 : 210),
       );
     }
 
@@ -710,86 +699,14 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           maxStep: lowerCardWidth * 0.82,
         );
 
-        final active = rankGroups.indexWhere(
-          (g) => g.rank == _activeRank && g.count > 1 && g.selected.isNotEmpty,
-        );
-        void add(int i, {bool all = false}) => _handleTapRankStack(
+        void add(int i) => _handleTapRankStack(
           group: rankGroups[i],
           sourceSlot: lowerLayout.slots[i],
           viewportWidth: viewportWidth,
           upperCardWidth: upperCardWidth,
           lowerZoneTop: lowerZoneTop,
           upperZoneTop: upperZoneTop,
-          all: all,
         );
-
-        Widget controls(int i) {
-          final group = rankGroups[i];
-          final slot = lowerLayout.slots[i];
-          final remaining = group.unselectedCards.isNotEmpty;
-          final center = slot.left + lowerCardWidth / 2 - lowerLayout.offset;
-          final width = math.min(144.0, viewportWidth);
-          if (center < -lowerCardWidth / 2 ||
-              center > viewportWidth + lowerCardWidth / 2) {
-            return const SizedBox.shrink();
-          }
-          final left = (center - width / 2).clamp(0.0, viewportWidth - width);
-          return Positioned(
-            key: ValueKey('controls_${group.rank.name}'),
-            left: lowerLayout.offset + left,
-            top: slot.top - 28,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: 1),
-              duration: const Duration(milliseconds: 170),
-              curve: Curves.easeOutCubic,
-              builder: (context, t, child) => Transform.translate(
-                transformHitTests: false,
-                offset: Offset(
-                  (1 - t) * (center + lowerCardWidth / 2 - left - width / 2),
-                  0,
-                ),
-                child: Transform.scale(
-                  scale: 0.6 + 0.4 * t,
-                  transformHitTests: false,
-                  child: child,
-                ),
-              ),
-              child: SizedBox(
-                width: width,
-                child: Row(
-                  children: [
-                    _QuantityButton(
-                      label: 'Remove one',
-                      icon: Icons.remove,
-                      onTap: () {
-                        final card = group.selected.last;
-                        _handleTapSelectedCard(
-                          card: card,
-                          sourceSlot:
-                              upperLayout.slots[selectedCards.indexOf(card)],
-                          viewportWidth: viewportWidth,
-                          lowerCardWidth: lowerCardWidth,
-                          lowerZoneTop: lowerZoneTop,
-                          upperZoneTop: upperZoneTop,
-                        );
-                      },
-                    ),
-                    _QuantityButton(
-                      label: 'Select all',
-                      count: '${group.selected.length}/${group.count}',
-                      onTap: remaining ? () => add(i, all: true) : null,
-                    ),
-                    _QuantityButton(
-                      label: 'Add one',
-                      icon: Icons.add,
-                      onTap: remaining ? () => add(i) : null,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
 
         return SizedBox(
           height: totalSurfaceHeight,
@@ -898,13 +815,10 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                   slot: lowerLayout.slots[i],
                                   lowerCardWidth: lowerCardWidth,
                                   onTap: () => add(i),
-                                  onLongPress: rankGroups[i].count > 1
-                                      ? () => add(i, all: true)
-                                      : null,
                                 ),
                               // Pass 2: Quantity badges always above cards
                               for (var i = 0; i < rankGroups.length; i++)
-                                if (landed(i) > 1 && i != active)
+                                if (landed(i) > 1)
                                   AnimatedPositioned(
                                     key: ValueKey<String>(
                                       'badge_${rankGroups[i].rank.name}',
@@ -913,9 +827,16 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                     curve: Curves.easeOutCubic,
                                     left:
                                         lowerLayout.slots[i].left +
-                                        lowerCardWidth -
-                                        14,
-                                    top: lowerLayout.slots[i].top - 6,
+                                        2 +
+                                        math.sin(lowerLayout.slots[i].angle) *
+                                            lowerCardHeight /
+                                            2,
+                                    top:
+                                        lowerLayout.slots[i].top -
+                                        21 -
+                                        math.sin(lowerLayout.slots[i].angle) *
+                                            lowerCardWidth /
+                                            2,
                                     child: TweenAnimationBuilder<double>(
                                       key: ValueKey(landed(i)),
                                       duration: const Duration(
@@ -950,7 +871,6 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                       onTap: () => _acknowledge(rankGroups[i]),
                                     ),
                                   ),
-                              if (active >= 0) controls(active),
                             ],
                           ),
                         ),
@@ -1098,7 +1018,6 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required FanSlot slot,
     required double lowerCardWidth,
     required VoidCallback onTap,
-    required VoidCallback? onLongPress,
   }) {
     return AnimatedPositioned(
       key: ValueKey<String>('lower_${group.rank.name}'),
@@ -1139,7 +1058,6 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                   liftOnSelect: false,
                   minimalHighlight: true,
                   onTap: onTap,
-                  onLongPress: onLongPress,
                 ),
               ),
             ),
@@ -1186,71 +1104,4 @@ class _ReceivedBadge extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _QuantityButton extends StatelessWidget {
-  const _QuantityButton({
-    required this.label,
-    required this.onTap,
-    this.icon,
-    this.count,
-  });
-  final String label;
-  final VoidCallback? onTap;
-  final IconData? icon;
-  final String? count;
-
-  @override
-  Widget build(BuildContext context) {
-    final badge = count != null;
-    return Expanded(
-      child: Semantics(
-        button: true,
-        label: label,
-        enabled: onTap != null,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: SizedBox(
-            height: 48,
-            child: Center(
-              child: Container(
-                width: badge ? 42 : 36,
-                height: badge ? 42 : 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: badge
-                      ? const Color(0xFF62F6AB)
-                      : const Color(0xFF073622),
-                  border: Border.all(color: const Color(0xFF62F6AB)),
-                  boxShadow: const [
-                    BoxShadow(blurRadius: 4, color: Colors.black54),
-                  ],
-                ),
-                child: badge
-                    ? Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: FittedBox(
-                          child: Text(
-                            count!,
-                            style: const TextStyle(
-                              color: Colors.black,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      )
-                    : Icon(
-                        icon,
-                        color: onTap == null ? Colors.white38 : Colors.white,
-                        size: 22,
-                      ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

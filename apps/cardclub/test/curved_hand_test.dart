@@ -170,24 +170,16 @@ void main() {
         expect(find.text('3'), findsOneWidget);
         expect(find.text('Clear'), findsNothing);
 
-        // Tap Queen stack (4th lower stack: A, 3, 7, Q, K).
+        final badge = tester.getCenter(
+          find.byKey(const ValueKey('badge_queen')),
+        );
+        final queen = tester.getRect(find.byKey(const ValueKey('lower_queen')));
+        expect(badge.dx, inInclusiveRange(queen.left, queen.center.dx));
+        expect(badge.dy, lessThan(queen.top));
         await tester.tap(find.byType(PlayingCardWidget).at(3));
         await tester.pumpAndSettle();
 
-        expect(selected.length, 1);
-        expect(find.text('1/3'), findsOneWidget);
-        await tester.tap(find.byIcon(Icons.add));
-        await tester.pumpAndSettle();
-        expect(selected.length, 2);
-        expect(find.text('2/3'), findsOneWidget);
-        await tester.tap(find.byIcon(Icons.remove));
-        await tester.pumpAndSettle();
-        expect(selected.length, 1);
-        await tester.tap(find.text('1/3'));
-        await tester.pumpAndSettle();
         expect(find.text('3/3'), findsOneWidget);
-        await tester.tap(find.byIcon(Icons.add));
-        await tester.pumpAndSettle();
         expect(selected, <String>{'q1', 'q2', 'q3'});
         expect(find.text('3'), findsNothing);
         expect(find.text('Clear'), findsOneWidget);
@@ -206,22 +198,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(selected.length, 1);
 
-        // Switching focus between partial stacks must preserve both quantities.
+        // Refill a partial stack without changing other selected ranks.
         await tester.tap(find.byKey(const ValueKey('lower_king')));
         await tester.pumpAndSettle();
-        expect(selected.length, 2);
-        expect(find.text('1/2'), findsOneWidget);
+        expect(selected.length, 3);
         await tester.tap(find.byKey(const ValueKey('lower_queen')));
         await tester.pumpAndSettle();
-        expect(selected.length, 2);
-        await tester.tap(find.byIcon(Icons.remove));
+        expect(selected.length, 5);
+        await tester.tap(find.byKey(const ValueKey('upper_q2')));
         await tester.pumpAndSettle();
-        expect(selected.single, startsWith('k'));
-        await tester.tap(find.byKey(const ValueKey('lower_king')));
+        expect(selected, {'q1', 'q3', 'k1', 'k2'});
+        await tester.tap(find.text('Clear'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byIcon(Icons.remove));
-        await tester.pumpAndSettle();
-        expect(selected, isEmpty);
         expect(find.text('3'), findsOneWidget);
         expect(find.text('Clear'), findsNothing);
 
@@ -232,7 +220,7 @@ void main() {
         final lowerKing = find.byWidgetPredicate(
           (w) => w is PlayingCardWidget && !w.isSelected,
         );
-        await tester.longPress(lowerKing.last);
+        await tester.tap(lowerKing.last);
         await tester.pumpAndSettle();
         expect(selected, <String>{'a1', 'k1', 'k2'});
 
@@ -291,9 +279,6 @@ void main() {
         await tester.tapAt(firstLeftStrip);
         await tester.pumpAndSettle();
 
-        expect(selected.length, 1);
-        await tester.tap(find.text('1/8'));
-        await tester.pumpAndSettle();
         expect(selected.length, 8);
         expect(tester.takeException(), isNull);
       },

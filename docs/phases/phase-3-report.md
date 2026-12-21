@@ -186,3 +186,8 @@ Only the declared rank stays locked. The engine accepts any nonempty set of dist
 Dart and Flutter analysis passed with fatal infos. All 50 Dart and 24 Flutter tests passed. Coverage includes smaller and larger replies, a final-card reply, private challenge reveal and whole-pile collection.
 
 Manual check pending on Android. Open with two 3s, reply with one, then three, challenge and verify only the challenger sees the last three and the loser receives six. Phase 3 remains open.
+
+## Step D - 3D.1 and 3D.4
+Moved counts above the exposed left corner. Combined the badge and selection updates because they share controls. Tapping a rank raises all remaining cards. Tapping a raised card returns only that ID. Removed the quantity buttons.
+Both analyzers clean, 35 Flutter and 53 Dart tests passed. No protocol changes or new ADRs.
+Phone check pending. With A, 2, 2, Q, Q, Q, K verify badges over 2 and Q while scrolling. Raise all queens, return the middle one and confirm two remain highlighted.
