@@ -64,11 +64,12 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
 
   @override
   void dispose() {
+    _tableFraction.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  double _mode1TableFraction = 0.32;
+  final _tableFraction = ValueNotifier<double>(0.32);
   bool? _showBotTools;
   bool _mode1TableCollapsed = false;
   bool _mode1Switchable = false;
@@ -665,39 +666,46 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
     }
 
     final totalHeight = constraints.maxHeight;
-    final tableHeight = _mode1TableCollapsed
-        ? 0.0
-        : (totalHeight * _mode1TableFraction).clamp(
-            0.0,
-            (totalHeight - 154).clamp(0.0, totalHeight),
-          );
-
-    return Column(
-      children: <Widget>[
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          height: tableHeight,
-          child: _mode1TableCollapsed
-              ? const SizedBox.shrink()
-              : MasterTableView(
-                  publicView: publicView,
-                  gameLog: gameLog,
-                  playerNames: playerNames,
-                  compact: _mode1TableFraction < 0.5,
-                ),
-        ),
-        _buildMode1Handle(totalHeight, publicView),
-        Expanded(
-          child: _buildHand(
-            playerView,
-            playerNames,
-            onPlay: onPlay,
-            onPass: onPass,
-            onChallenge: onChallenge,
-          ),
-        ),
-      ],
+    // A resize changes constraints, but the hand and table data stay the same.
+    MasterTableView table(bool compact) => MasterTableView(
+      publicView: publicView,
+      gameLog: gameLog,
+      playerNames: playerNames,
+      compact: compact,
+    );
+    final small = table(true);
+    final large = table(false);
+    return ValueListenableBuilder<double>(
+      valueListenable: _tableFraction,
+      child: _buildHand(
+        playerView,
+        playerNames,
+        onPlay: onPlay,
+        onPass: onPass,
+        onChallenge: onChallenge,
+      ),
+      builder: (context, fraction, hand) {
+        final tableHeight = _mode1TableCollapsed
+            ? 0.0
+            : (totalHeight * fraction).clamp(
+                0.0,
+                (totalHeight - 154).clamp(0.0, totalHeight),
+              );
+        return Column(
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              height: tableHeight,
+              child: _mode1TableCollapsed
+                  ? const SizedBox.shrink()
+                  : (fraction < 0.5 ? small : large),
+            ),
+            _buildMode1Handle(totalHeight, publicView),
+            Expanded(child: hand!),
+          ],
+        );
+      },
     );
   }
 
@@ -748,21 +756,19 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
     final declared = publicView.declaredRank;
     final compactSummary = _mode1TableCollapsed
         ? 'Pile: ${publicView.pileCount} • ${declared == null ? "No Rank" : "Declared: ${rankShortLabel(declared)}"}'
-        : (_mode1TableFraction >= 0.5
+        : (_tableFraction.value >= 0.5
               ? 'Collapse Table'
               : 'Expand / Drag Table');
 
     return GestureDetector(
       onVerticalDragUpdate: (details) {
         if (totalHeight <= 0) return;
-        setState(() {
-          _mode1TableCollapsed = false;
-          _mode1TableFraction =
-              (_mode1TableFraction + details.delta.dy / totalHeight).clamp(
-                0.22,
-                0.65,
-              );
-        });
+        if (_mode1TableCollapsed) setState(() => _mode1TableCollapsed = false);
+        _tableFraction.value =
+            (_tableFraction.value + details.delta.dy / totalHeight).clamp(
+              0.22,
+              0.65,
+            );
       },
       onTap: () {
         setState(() {

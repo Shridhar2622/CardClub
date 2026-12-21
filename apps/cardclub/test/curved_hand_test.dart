@@ -57,6 +57,60 @@ void main() {
   });
 
   group('CurvedHandSurface widget interactions & animations', () {
+    for (final count in [13, 104]) {
+      testWidgets('swipes reuse visible artwork with $count cards', (
+        tester,
+      ) async {
+        final hand = [
+          for (var i = 0; i < count; i++)
+            _card('c$i', Suit.values[(i ~/ 13) % 4], Rank.values[i % 13]),
+        ];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                child: CurvedHandSurface(
+                  grouped: false,
+                  hand: hand,
+                  selectedCardIds: {},
+                  onSelectionChanged: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final scroll = tester
+            .state<ScrollableState>(find.byType(Scrollable))
+            .position;
+        Map<String, Widget> art() => {
+          for (final e in find.byType(PlayingCardWidget).evaluate())
+            (e.widget as PlayingCardWidget).card.cardId: tester
+                .widget<AnimatedContainer>(
+                  find.descendant(
+                    of: find.byElementPredicate((node) => identical(node, e)),
+                    matching: find.byType(AnimatedContainer),
+                  ),
+                ),
+        };
+        var previous = art();
+        var changed = 0, common = 0;
+        for (var step = 1; step <= 6; step++) {
+          scroll.jumpTo(step * 12.0);
+          await tester.pump();
+          final current = art();
+          for (final id in current.keys.where(previous.containsKey)) {
+            common++;
+            if (!identical(current[id], previous[id])) changed++;
+          }
+          previous = current;
+        }
+        expect(common, greaterThan(20));
+        expect(changed, 0, reason: '$common retained cards');
+      });
+    }
+
     testWidgets('large individual fans mount a window and expose both ends', (
       tester,
     ) async {

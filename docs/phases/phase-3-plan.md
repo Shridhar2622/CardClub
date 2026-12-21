@@ -142,3 +142,12 @@ Preserve card artwork, dimensions, gestures, privacy, rules and animation timing
 - [x] OPT.2 Move face preloading from app launch to Bluff setup. Warm required sheets before first use across bot, host and join paths. Keep back previews available independently. Share pending loads, handle retries, reuse images across rematches and release unused images safely after the last consumer exits. Test rapid exit and re-entry.
 - [x] Verify with Dart and Flutter analysis and all tests.
 - [ ] Compare cold first deal, scrolling, privacy, collection, rematch and memory after exit on the same phone in profile mode. Record unavailable checks and any regressions in the phase report. Retain earlier preloading if deferring it causes visible delay or missing artwork.
+
+## Step H — OPT.3 Reduce Bluff UI rebuilds
+
+Keep rules, card order, gestures, animations, privacy, layout and network behavior unchanged.
+
+- [x] Count artwork changes and inspect grouping work during repeatable fan swipes, collection and divider drags with normal and 104-card hands. Check current caching before changing anything.
+- [x] Narrow motion updates in the hand to moving layers where measurements show repeated work. Reuse stable card content while updating positions, hit targets and selection correctly.
+- [x] Isolate Mode 1 divider updates from unrelated screen work. Preserve live resizing and the existing collapse behavior. Verify turn, pile, hand and privacy updates during motion.
+- [x] Compare before and after counts, run all tests and both analyzers, and record results. Check frame timing on the same phone in profile mode when connected. Keep only changes with demonstrated benefit.

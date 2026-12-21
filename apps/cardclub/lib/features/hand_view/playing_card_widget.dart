@@ -89,6 +89,7 @@ class PlayingCardWidget extends StatefulWidget {
 class _PlayingCardWidgetState extends State<PlayingCardWidget> {
   ui.Image? _sheet;
   bool _loadFailed = false;
+  Widget? _artwork;
 
   @override
   void initState() {
@@ -99,6 +100,16 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
   @override
   void didUpdateWidget(covariant PlayingCardWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Keep callbacks current while reusing the visual subtree during motion.
+    if (oldWidget.card.rank != widget.card.rank ||
+        oldWidget.card.suit != widget.card.suit ||
+        oldWidget.width != widget.width ||
+        oldWidget.compact != widget.compact ||
+        oldWidget.isSelected != widget.isSelected ||
+        oldWidget.liftOnSelect != widget.liftOnSelect ||
+        oldWidget.minimalHighlight != widget.minimalHighlight) {
+      _artwork = null;
+    }
     if (oldWidget.card.suit != widget.card.suit) {
       _loadFailed = false;
       _resolveSheet();
@@ -117,6 +128,7 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
       CardSpriteAtlas.instance.loadSheet(suit).then((img) {
         if (!mounted || widget.card.suit != suit) return;
         setState(() {
+          _artwork = null;
           _sheet = img;
           _loadFailed = img == null;
         });
@@ -126,67 +138,71 @@ class _PlayingCardWidgetState extends State<PlayingCardWidget> {
 
   @override
   Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      child: _artwork ??= _buildArtwork(),
+    );
+  }
+
+  Widget _buildArtwork() {
     final resolvedWidth = widget.compact ? 48.0 : widget.width;
     final resolvedHeight = resolvedWidth / CardSpriteAtlas.cardAspectRatio;
     final srcRect = CardSpriteAtlas.sourceRectForRank(widget.card.rank);
     final radius = BorderRadius.circular(widget.compact ? 7 : 9);
 
-    return GestureDetector(
-      onTap: widget.onTap,
-      onLongPress: widget.onLongPress,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOut,
-        transform: (widget.isSelected && widget.liftOnSelect)
-            ? Matrix4.translationValues(0, -8, 0)
-            : Matrix4.identity(),
-        width: resolvedWidth,
-        height: resolvedHeight,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: (widget.isSelected && !widget.minimalHighlight)
-              ? <BoxShadow>[
-                  BoxShadow(
-                    color: kCardClubGreen.withValues(alpha: 0.5),
-                    blurRadius: 10,
-                    spreadRadius: 1,
-                  ),
-                ]
-              : <BoxShadow>[
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            if (_sheet != null)
-              RepaintBoundary(
-                child: CustomPaint(
-                  painter: CardSpritePainter(sheet: _sheet!, srcRect: srcRect),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      curve: Curves.easeOut,
+      transform: (widget.isSelected && widget.liftOnSelect)
+          ? Matrix4.translationValues(0, -8, 0)
+          : Matrix4.identity(),
+      width: resolvedWidth,
+      height: resolvedHeight,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: (widget.isSelected && !widget.minimalHighlight)
+            ? <BoxShadow>[
+                BoxShadow(
+                  color: kCardClubGreen.withValues(alpha: 0.5),
+                  blurRadius: 10,
+                  spreadRadius: 1,
                 ),
-              )
-            else
-              _buildFallbackCard(radius),
-            if (widget.isSelected)
-              IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    color: kCardClubGreen.withValues(
-                      alpha: widget.minimalHighlight ? 0.08 : 0.14,
-                    ),
-                    border: Border.all(
-                      color: kCardClubGreen,
-                      width: widget.minimalHighlight ? 1.8 : 2.6,
-                    ),
+              ]
+            : <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  offset: const Offset(0, 2),
+                ),
+              ],
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          if (_sheet != null)
+            RepaintBoundary(
+              child: CustomPaint(
+                painter: CardSpritePainter(sheet: _sheet!, srcRect: srcRect),
+              ),
+            )
+          else
+            _buildFallbackCard(radius),
+          if (widget.isSelected)
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  color: kCardClubGreen.withValues(
+                    alpha: widget.minimalHighlight ? 0.08 : 0.14,
+                  ),
+                  border: Border.all(
+                    color: kCardClubGreen,
+                    width: widget.minimalHighlight ? 1.8 : 2.6,
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

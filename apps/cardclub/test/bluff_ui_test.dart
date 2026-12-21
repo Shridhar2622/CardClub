@@ -860,9 +860,15 @@ void main() {
         ),
         findsNothing,
       );
+      final art = find.descendant(
+        of: incoming,
+        matching: find.byType(AnimatedContainer),
+      );
+      final initialArt = tester.widget(art);
       final start = tester.getCenter(incoming);
       await tester.pump(const Duration(milliseconds: 220));
       expect(tester.getCenter(incoming).dy, greaterThan(start.dy));
+      expect(tester.widget(art), same(initialArt));
       expect(find.byKey(const ValueKey('incoming_a2')), findsOneWidget);
       await tester.pumpAndSettle();
       await tester.pumpWidget(screen('A'));
@@ -875,6 +881,58 @@ void main() {
     },
   );
 
+  testWidgets('Mode 1 keeps privacy and live state during a divider drag', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    container
+        .read(bluffControllerProvider.notifier)
+        .startFromState(
+          state: _sampleState(),
+          hostingMode: HostingMode.mode1HostPlays,
+        );
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: BluffGameScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('A • 3'), findsOneWidget);
+    expect(find.text('Pile: 0'), findsOneWidget);
+
+    final handle = find.text('Expand / Drag Table');
+    final drag = await tester.startGesture(
+      tester.getCenter(handle),
+      pointer: 7,
+    );
+    await drag.moveBy(const Offset(0, 36));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Hide hand'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hand hidden • Your turn'), findsOneWidget);
+    container
+        .read(bluffControllerProvider.notifier)
+        .playCards(playerId: 'A', cardIds: ['a2'], declaredRank: Rank.ace);
+    await drag.moveBy(const Offset(0, 12));
+    await tester.pumpAndSettle();
+    expect(find.text('Hand hidden'), findsOneWidget);
+    expect(find.text('Pile: 1'), findsOneWidget);
+    expect(find.text('A • 2'), findsOneWidget);
+    expect(find.byType(PlayingCardWidget), findsNothing);
+    await drag.up();
+    await tester.tap(find.byTooltip('Show hand'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayingCardWidget), findsNWidgets(2));
+  });
   testWidgets(
     'Mode 1: switchable Table/Hand tabs + collapsible half/half + challenger-only reveal',
     (WidgetTester tester) async {
@@ -903,6 +961,20 @@ void main() {
       expect(find.text('A • 3'), findsOneWidget);
       expect(find.text('Pile: 0'), findsOneWidget);
 
+      final handle = find.text('Expand / Drag Table');
+      final startY = tester.getCenter(handle).dy;
+      final bar = tester.widget(find.byType(AppBar));
+      final drag = await tester.startGesture(tester.getCenter(handle));
+      var rebuilt = 0;
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(0, 12));
+        await tester.pump(const Duration(milliseconds: 16));
+        if (!identical(bar, tester.widget(find.byType(AppBar)))) rebuilt++;
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(handle).dy, greaterThan(startY));
+      expect(rebuilt, 0);
       // Option 2: collapse table, then expand back
       await tester.tap(find.text('Expand / Drag Table'));
       await tester.pumpAndSettle();
