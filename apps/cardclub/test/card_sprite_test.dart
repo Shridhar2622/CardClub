@@ -157,7 +157,12 @@ void main() {
       );
       expect(tester.getSize(picker).height, lessThanOrEqualTo(96));
 
-      // Tap Ace to select -> selection overlay updates Selected: 1
+      // New deals start at the middle rank. Scroll back to the ace.
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(400, 0),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(PlayingCardWidget).first);
       await tester.pump();
       expect(find.text('Selected: 1'), findsOneWidget);

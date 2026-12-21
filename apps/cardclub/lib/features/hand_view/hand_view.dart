@@ -43,11 +43,18 @@ class _HandViewState extends State<HandView> {
   final Set<String> _selectedCardIds = <String>{};
   bool _grouped = true;
   int _sortRequest = 0;
+  int _deal = 0;
   Rank? _selectedEmptyPileRank;
 
   @override
   void didUpdateWidget(covariant HandView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!oldWidget.playerView.publicView.isOpeningPlay &&
+        widget.playerView.publicView.isOpeningPlay) {
+      _deal++;
+      _selectedCardIds.clear();
+      _selectedEmptyPileRank = null;
+    }
     final validIds = widget.playerView.hand.map((c) => c.cardId).toSet();
     _selectedCardIds.removeWhere((id) => !validIds.contains(id));
 
@@ -262,7 +269,7 @@ class _HandViewState extends State<HandView> {
 
   Widget _buildHandCards(List<PlayingCard> hand) {
     return CurvedHandSurface(
-      key: ValueKey(widget.playerView.playerId),
+      key: ValueKey((widget.playerView.playerId, _deal)),
       playerView: widget.playerView,
       grouped: _grouped,
       sortRequest: _sortRequest,

@@ -45,6 +45,65 @@ BluffState _sampleState() {
 }
 
 void main() {
+  testWidgets(
+    'new deal centers the eights immediately and keeps a swipe until redeal',
+    (tester) async {
+      tester.view.physicalSize = const Size(424, 940);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final deal = BluffEngine.fromHands(
+        playerIds: const ['A', 'B', 'C'],
+        direction: TurnDirection.clockwise,
+        hands: {
+          'A': [
+            for (final r in Rank.values.where(
+              (r) => ![Rank.two, Rank.five, Rank.six].contains(r),
+            ))
+              _c(r.name, Suit.spades, r),
+          ],
+          'B': [
+            _c('b', Suit.clubs, Rank.king),
+            _c('b2', Suit.hearts, Rank.queen),
+          ],
+          'C': [_c('c', Suit.hearts, Rank.ace)],
+        },
+      );
+      Future<void> render(BluffState state) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HandView(
+              playerView: state.viewFor('A'),
+              onPlay: (_, _) {},
+              onPass: () {},
+              onChallenge: () {},
+            ),
+          ),
+        ),
+      );
+      final eight = find.byKey(const ValueKey('lower_eight'));
+      await render(deal);
+      expect(tester.getCenter(eight).dx, closeTo(212, 1));
+      await tester.drag(eight, const Offset(160, 0));
+      await tester.pumpAndSettle();
+      final moved = tester.getCenter(eight).dx;
+      expect(moved, greaterThan(250));
+      await render(
+        BluffEngine.apply(
+          deal,
+          const PlayCardsAction(
+            playerId: 'B',
+            cardIds: ['b'],
+            declaredRank: Rank.king,
+          ),
+        ).state,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(eight).dx, closeTo(moved, 1));
+      await render(deal);
+      expect(tester.getCenter(eight).dx, closeTo(212, 1));
+    },
+  );
   testWidgets('phone hand scrolls independently of all three actions', (
     tester,
   ) async {

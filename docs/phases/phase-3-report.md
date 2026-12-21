@@ -245,3 +245,7 @@ Median of the three warm per-run 95th percentiles in milliseconds. Over counts f
 - Post-run process PSS snapshots were 195091 KB before and 162036 KB after. These are not peak measurements. Cold deal still stutters (16/16 over before, 18/31 after). Warm scrolling varied from 27/130 over to 0/148. No guarantee of steady 60 FPS.
 - Both analyzers clean. 42 Flutter and 53 Dart tests passed. Full-deck test covers both ends of individual and raised fans. No architecture or protocol changes.
 - Manual sign-off pending. Check card-back sharpness, shadows, privacy and edge dragging during a real match. Verify challenge collection, full multiplayer match and rematch with emulator and phone.
+
+### Opening fan follow-up
+Initialize the scroll position and first-frame geometry together. An even-length fan uses the earlier middle slot, matching the supplied ten-rank example. Short hands remain centered. A new deal resets the fan, ordinary turn changes keep the swipe position.
+43 Flutter and 53 Dart tests passed. Both analyzers clean. Phone check pending for the opening hand and rematch.

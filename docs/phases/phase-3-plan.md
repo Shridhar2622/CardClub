@@ -121,3 +121,6 @@ The realme RMX3761 reported a 16.67 ms refresh interval. The running debug build
 - [x] 3E.4 Repeat each measurement after each change. Keep measured improvements only. Check cold and warm starts, large hands, privacy and reduced motion. Run all tests and analyzers. Document results and remaining slow frames before device sign-off.
 
 Target smooth active animation at 60 Hz, with UI and raster stages each inside 16.67 ms. No game rule, protocol or networking changes.
+
+### Step D follow-up - Opening fan
+- [x] Center the opening deal and rematch on the middle visible rank, preserving subsequent manual scrolling.

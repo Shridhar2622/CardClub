@@ -144,6 +144,7 @@ FanLayout computeFanLayout({
   required double maxStep,
   double maxTotalAngle = 0.24,
   double scrollOffset = 0,
+  bool centerOnDeal = false,
 }) {
   if (count <= 0) {
     return FanLayout(contentWidth: viewportWidth, slots: const <FanSlot>[]);
@@ -164,7 +165,10 @@ FanLayout computeFanLayout({
       ? (span / (2 * step)).floorToDouble()
       : (count - 1) / 2;
   final extent = scrolling ? (count - 1 - 2 * side) * step : 0.0;
-  final offset = scrollOffset.clamp(0.0, extent);
+  // For an even hand put the earlier middle rank at the crown.
+  final offset = centerOnDeal && scrolling
+      ? ((count - 1) ~/ 2 - side) * step
+      : scrollOffset.clamp(0.0, extent);
   final half = math.max(1.0, viewportWidth / 2);
   final radius = math.max(half / maxTotalAngle, half * half / (2 * arcDrop));
   final slots = List<FanSlot>.generate(count, (i) {
@@ -441,12 +445,12 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       : group.representative.cardId == card.cardId;
 
   final ScrollController _upperScrollController = ScrollController();
-  final ScrollController _lowerScrollController = ScrollController();
+  ScrollController? _lowerController;
+  ScrollController get _lowerScrollController => _lowerController!;
   @override
   void initState() {
     super.initState();
     _upperScrollController.addListener(_rotate);
-    _lowerScrollController.addListener(_rotate);
   }
 
   void _rotate() => setState(() {});
@@ -538,7 +542,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     }
     _flights.clear();
     _upperScrollController.dispose();
-    _lowerScrollController.dispose();
+    _lowerController?.dispose();
     super.dispose();
   }
 
@@ -593,8 +597,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   double get _upperScrollOffset =>
       _upperScrollController.hasClients ? _upperScrollController.offset : 0.0;
 
-  double get _lowerScrollOffset =>
-      _lowerScrollController.hasClients ? _lowerScrollController.offset : 0.0;
+  double get _lowerScrollOffset => _lowerController?.hasClients == true
+      ? _lowerScrollController.offset
+      : 0.0;
 
   void _handleTapRankStack({
     required RankStackGroup group,
@@ -777,6 +782,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
             ? cached.toList()
             : cached;
         final lowerLayout = computeFanLayout(
+          centerOnDeal:
+              _lowerController == null &&
+              widget.playerView?.publicView.isOpeningPlay == true,
           count: rankGroups.length,
           viewportWidth: viewportWidth,
           cardWidth: lowerCardWidth,
@@ -786,6 +794,11 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           scrollOffset: _lowerScrollOffset,
           maxStep: lowerCardWidth * 0.82,
         );
+
+        // Start the viewport at the same offset used for the very first paint.
+        _lowerController ??= ScrollController(
+          initialScrollOffset: lowerLayout.offset,
+        )..addListener(_rotate);
 
         Offset center(int i) {
           final slot = lowerLayout.slots[i];
