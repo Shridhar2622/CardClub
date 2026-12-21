@@ -536,64 +536,94 @@ class _MasterTableState extends State<MasterTableView>
         fontWeight: FontWeight.w600,
       ),
     );
+    final seat = AnimatedContainer(
+      key: _seats.putIfAbsent(id, () => GlobalKey()),
+      duration: const Duration(milliseconds: 210),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: active ? const Color(0xff303121) : const Color(0xf0082925),
+        borderRadius: BorderRadius.circular(small ? 20 : 16),
+        border: Border.all(
+          color: active ? tableGold : Colors.white24,
+          width: active ? 2 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: active ? const Color(0x66ffc962) : Colors.black26,
+            blurRadius: active ? 13 : 4,
+          ),
+        ],
+      ),
+      child: Tooltip(
+        message: '$name • ${player.cardCount}',
+        child: small
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  avatar,
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        avatar,
+                        const SizedBox(width: 6),
+                        if (player.cardCount > 0)
+                          TableFan(count: player.cardCount),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Flexible(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: label),
+                  ),
+                ],
+              ),
+      ),
+    );
+
+    final played = publicView.lastPlayCount;
+    final showLastPlay = publicView.pileCount > 0 &&
+        publicView.lastPlayedByPlayerId == id &&
+        played > 0;
+    final description = '$name, ${player.cardCount} cards';
     return Semantics(
       key: ValueKey('seat_$id'),
       selected: active,
-      label: '$name, ${player.cardCount} cards',
+      label: showLastPlay
+          ? '$description, last played $played ${played == 1 ? "card" : "cards"}'
+          : description,
       excludeSemantics: true,
-      child: AnimatedContainer(
-        key: _seats.putIfAbsent(id, () => GlobalKey()),
-        duration: const Duration(milliseconds: 210),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        decoration: BoxDecoration(
-          color: active ? const Color(0xff303121) : const Color(0xf0082925),
-          borderRadius: BorderRadius.circular(small ? 20 : 16),
-          border: Border.all(
-            color: active ? tableGold : Colors.white24,
-            width: active ? 2 : 1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: active ? const Color(0x66ffc962) : Colors.black26,
-              blurRadius: active ? 13 : 4,
-            ),
-          ],
-        ),
-        child: Tooltip(
-          message: '$name • ${player.cardCount}',
-          child: small
-              ? Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    avatar,
-                    const SizedBox(width: 5),
-                    Flexible(
-                      child: FittedBox(fit: BoxFit.scaleDown, child: label),
-                    ),
-                  ],
-                )
-              : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          avatar,
-                          const SizedBox(width: 6),
-                          if (player.cardCount > 0)
-                            TableFan(count: player.cardCount),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Flexible(
-                      child: FittedBox(fit: BoxFit.scaleDown, child: label),
-                    ),
-                  ],
+      child: Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.none,
+        children: [
+          seat,
+          if (showLastPlay)
+            Positioned(
+              top: -6,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  // Pile size changes on another play, even by the same seat.
+                  child: _LastPlayBadge(
+                    key: ValueKey((id, publicView.pileCount)),
+                    count: played,
+                  ),
                 ),
-        ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -719,6 +749,53 @@ class _MasterTableState extends State<MasterTableView>
             ),
         ],
       ),
+    );
+  }
+}
+
+class _LastPlayBadge extends StatelessWidget {
+  const _LastPlayBadge({required super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final badge = Container(
+      height: 16,
+      constraints: const BoxConstraints(maxWidth: 60),
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xff082925),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: tableGold),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.style, size: 11, color: tableGold),
+            const SizedBox(width: 2),
+            Text(
+              '×$count',
+              style: const TextStyle(
+                color: tableGold,
+                fontSize: 11,
+                height: 1,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return badge;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.82, end: 1.0),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutBack,
+      builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+      child: badge,
     );
   }
 }

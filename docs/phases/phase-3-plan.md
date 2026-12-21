@@ -158,3 +158,10 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Compare repeatable 52- and 104-card deals and single- and multi-card plays on the same phone. Confirm whether the pile slowdown repeats before changing rendering.
 - [x] If supported by measurements, reuse seat coordinates within each frame and skip completed flights. Preserve the 1550 ms deal, flight paths, card order, landing times, pile layers and live resizing. Keep the existing settled pile cache.
 - [x] Test start, mid-flight, landing, interruption, resize and rematch. Run both analyzers and all tests. Repeat phone measurements in reverse order, report regressions, keep only demonstrated improvements and restore the normal app after profiling.
+
+## Step J — Last-play badge
+
+- [x] In both Master Table layouts, center a small dark emerald badge with a thin gold outline, overlapping-card icon and ×count on the last player's top border. Preserve seat dimensions, turn styling, name, hand count and animation anchors. Keep wrapped rows clear and expose the count in the seat's accessibility label.
+- [x] Show only when the pile is nonempty and lastPlayedByPlayerId matches the seat with a positive lastPlayCount. Keep through passes, replace on the next play and clear on a resolved challenge or cleared pile. Use existing public fields without changing rules or messages.
+- [x] Pop for 180 ms on a new play, including a repeat by the same player. Respect reduced motion. Avoid replay on passes or unrelated rebuilds.
+- [x] Keep testing and device installation paused at the user's request. Record any unverified checks.

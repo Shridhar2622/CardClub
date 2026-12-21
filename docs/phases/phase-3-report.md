@@ -304,3 +304,9 @@ Physical checks pending. Compare joining on hotspot and Wi-Fi, rescan after chan
 - High variance. One candidate 104-card deal had 22/87 slow frames. The last candidate run had 19/763 slow frames versus 23/765 for the final baseline. No repeatable smoothness gain across all runs. Retained Step H rendering and timing. No gameplay, artwork or protocol change. Next investigate raster spikes with a device trace before changing rendering again.
 - Added card centering, border, two-deck timing, live resize and rematch checks. Existing tests cover interrupted dealing and layered pile landings. Manual verification remains open for actual phone-to-phone play and first-deal behavior on other devices.
 - Final verification passed 60 Dart and 61 Flutter tests and both analyzers. Rebuilt lib/main.dart in profile mode, installed it on the realme and confirmed a successful launch.
+
+## Step J — Last-play badge
+
+Both table layouts share a small gold and emerald count above the last player's seat. The badge reads the public last play and requires a nonempty pile. Passing preserves the count. A new play replaces it and a cleared pile removes it. Seat geometry and turn highlighting stay unchanged. The 180 ms pop respects reduced motion. No protocol or rule changes.
+
+Testing, analysis and installation skipped at user request. Unverified cases include compact wrapped seats, full table, same-player repeat plays, passes, challenge resolution and accessibility.
