@@ -335,3 +335,12 @@ Testing, analysis and installation skipped at user request. Unverified cases inc
 | 6 | 9993 → 6728 | 10248 → 6928 | 11901 → 8011 |
 
 - Four in-memory tests and both analyzers passed. Checked mixed formats, reconnect in both directions, separate hands, challenger-only reveal and dedicated public table. No live connections, phone installation or latency measurements. Manual check pending for two devices with mixed versions and rejoin.
+- Follow-up installation requested while planning Step L.3. Built the Step L.2 ARM64 profile APK and confirmed installation and launch on realme RMX3761. No connection tests performed.
+
+## Step L.3 — Gameplay cues and opening declarations
+
+The approved addition lets players declare any of the 13 ranks on an empty pile. Only the private picker marks held ranks with dots. Solid green marks the declaration. Turn guidance, claim previews and the collection result reuse existing space. No rules or protocol changes.
+
+Both analyzers passed. 53 focused Flutter tests and 43 core tests passed, including a narrow-screen bluff with an absent rank and a pass preserving the claim. Installed and launched the arm64 profile build on realme RMX3761. Connection tests excluded by request.
+
+Manual check pending on two phones. Declare an absent rank, verify the other phone sees only the claim, pass, challenge and check the pile recipient.

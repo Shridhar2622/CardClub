@@ -592,7 +592,8 @@ class _MasterTableState extends State<MasterTableView>
     );
 
     final played = publicView.lastPlayCount;
-    final showLastPlay = publicView.pileCount > 0 &&
+    final showLastPlay =
+        publicView.pileCount > 0 &&
         publicView.lastPlayedByPlayerId == id &&
         played > 0;
     final description = '$name, ${player.cardCount} cards';
@@ -663,9 +664,9 @@ class _MasterTableState extends State<MasterTableView>
     if (publicView.winnerPlayerId != null) {
       text = '${_nameOf(publicView.winnerPlayerId!)} Wins!';
     } else if (publicView.isOpeningPlay) {
-      text = 'Opening Play — Any Player';
+      text = 'Anyone can start';
     } else {
-      text = "${_nameOf(publicView.currentTurnPlayerId!)}'s Turn";
+      text = "${_nameOf(publicView.currentTurnPlayerId!)}'s turn";
     }
 
     return Container(
@@ -690,9 +691,13 @@ class _MasterTableState extends State<MasterTableView>
   Widget _buildChallengeBanner(BluffChallengeSummary summary) {
     final challenger = _nameOf(summary.challengerId);
     final challenged = _nameOf(summary.challengedPlayerId);
-    final text = summary.wasBluff
-        ? '$challenger caught $challenged bluffing (${summary.pileSizeCollected} cards)'
-        : '$challenger challenged $challenged — Truthful (${summary.pileSizeCollected} cards)';
+    final recipient = summary.wasBluff ? challenged : challenger;
+    final count = summary.pileSizeCollected;
+    final result = summary.wasBluff
+        ? '$challenger caught $challenged bluffing'
+        : '$challenged told the truth';
+    final text =
+        '$result · $recipient took $count ${count == 1 ? "card" : "cards"}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(

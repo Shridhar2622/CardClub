@@ -146,16 +146,11 @@ class _HandViewState extends State<HandView> {
                       _buildDeclarationPicker(pv.hand),
                       const SizedBox(height: 10),
                     ],
-                    _buildSelectionStatusBar(
-                      locked: isActivePile,
-                      selectedCount: _selectedCardIds.length,
-                      effectiveRank: effectiveRank,
-                    ),
-                    const SizedBox(height: 4),
                   ],
                 ),
               ),
             ),
+            _buildMoveHint(pv, effectiveRank),
             if (widget.pendingMove case final moves?)
               ValueListenableBuilder<BluffAction?>(
                 valueListenable: moves,
@@ -194,15 +189,15 @@ class _HandViewState extends State<HandView> {
           : '${nameOf(pub.winnerPlayerId!)} Won';
       highlight = pub.winnerPlayerId == pv.playerId;
     } else if (pub.isOpeningPlay) {
-      label = 'Your Turn (Any player may start)';
+      label = 'Anyone can start';
       highlight = true;
     } else if (isMyTurn) {
       label = pub.pendingWinnerPlayerId != null
-          ? 'Your Turn — Challenge ${nameOf(pub.pendingWinnerPlayerId!)} or Pass'
-          : 'Your Turn';
+          ? 'Challenge ${nameOf(pub.pendingWinnerPlayerId!)} or pass'
+          : 'Your turn';
       highlight = true;
     } else {
-      label = "Waiting for ${nameOf(pub.currentTurnPlayerId!)}'s Turn";
+      label = "${nameOf(pub.currentTurnPlayerId!)}'s turn";
       highlight = false;
     }
 
@@ -308,101 +303,166 @@ class _HandViewState extends State<HandView> {
 
   Widget _buildDeclarationPicker(List<PlayingCard> hand) {
     final held = hand.map((card) => card.rank).toSet();
-    final ranksToShow = Rank.values.where(held.contains);
-
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        const Text(
-          'Declare Rank',
-          style: TextStyle(color: Colors.white70, fontSize: 12),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Row(
+          children: [
+            Text(
+              'Declare rank',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+            Spacer(),
+            Icon(Icons.circle, size: 6, color: kCardClubGreen),
+            SizedBox(width: 5),
+            Text(
+              'In hand',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ],
         ),
         const SizedBox(height: 6),
-        Wrap(
-          key: const ValueKey('declarationRanks'),
-          spacing: 4,
-          runSpacing: 4,
-          children: ranksToShow
-              .map((rank) {
-                final isSelected = rank == _selectedEmptyPileRank;
-
-                return GestureDetector(
-                  onTap: () {
-                    if (!_blocked) {
-                      setState(() => _selectedEmptyPileRank = rank);
-                    }
-                  },
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? const Color(0xFF0A2414)
-                          : const Color(0xFF121212),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isSelected
-                            ? kCardClubGreen
-                            : const Color(0xFF333333),
-                        width: isSelected ? 1.8 : 1.0,
-                      ),
-                    ),
-                    child: Text(
-                      rankShortLabel(rank),
-                      style: TextStyle(
-                        color: isSelected ? kCardClubGreen : Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                );
-              })
-              .toList(growable: false),
+        LayoutBuilder(
+          builder: (context, box) {
+            const gap = 4.0;
+            final columns = box.maxWidth >= 620 ? 13 : 7;
+            final width = math.min(
+              58.0,
+              ((box.maxWidth - gap * (columns - 1)) / columns).floorToDouble(),
+            );
+            return Wrap(
+              key: const ValueKey('declarationRanks'),
+              alignment: WrapAlignment.center,
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final rank in Rank.values)
+                  _rankChoice(rank, held.contains(rank), width),
+              ],
+            );
+          },
         ),
       ],
     );
   }
 
-  Widget _buildSelectionStatusBar({
-    required bool locked,
-    required int selectedCount,
-    required Rank? effectiveRank,
-  }) {
-    final countText = 'Selected: $selectedCount';
-    final rankText = effectiveRank == null
-        ? 'Declaring: -'
-        : 'Declaring: ${rankShortLabel(effectiveRank)}';
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF121212),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFF262626)),
-      ),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 12,
-        runSpacing: 4,
-        children: <Widget>[
-          Text(countText, style: const TextStyle(color: Colors.white70)),
-          const Text('|', style: TextStyle(color: Colors.white24)),
-          if (locked)
-            const Icon(
-              Icons.lock_outline,
-              size: 16,
-              color: kCardClubGreen,
-              semanticLabel: 'Rank locked',
-            ),
-          Text(
-            rankText,
-            style: TextStyle(
-              color: effectiveRank != null ? kCardClubGreen : Colors.white70,
-              fontWeight: FontWeight.w600,
-            ),
+  Widget _rankChoice(Rank rank, bool inHand, double width) {
+    final selected = rank == _selectedEmptyPileRank;
+    final ink = selected
+        ? Colors.black
+        : inHand
+        ? kCardClubGreen
+        : Colors.white70;
+    return Semantics(
+      key: ValueKey('declare_${rank.name}'),
+      button: true,
+      selected: selected,
+      label: '${rank.name}, ${inHand ? "in hand" : "not in hand"}',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (!_blocked) setState(() => _selectedEmptyPileRank = rank);
+        },
+        child: Container(
+          width: width,
+          height: 44,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            color: selected
+                ? kCardClubGreen
+                : inHand
+                ? const Color(0xff09291c)
+                : const Color(0xff151515),
           ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              ExcludeSemantics(
+                child: Text(
+                  rankShortLabel(rank),
+                  style: TextStyle(color: ink, fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (inHand)
+                Positioned(
+                  bottom: 5,
+                  child: Icon(Icons.circle, size: 5, color: ink),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMoveHint(BluffPlayerView pv, Rank? rank) {
+    final table = pv.publicView;
+    final count = _selectedCardIds.length;
+    final locked = table.pileCount > 0;
+    final last = table.lastPlayedByPlayerId;
+    final claim = locked && last != null && rank != null
+        ? '${last == pv.playerId ? "You" : widget.playerNames[last] ?? last} claimed ${rankClaim(rank, table.lastPlayCount)}'
+        : null;
+    final hint = count == 0
+        ? (rank == null
+              ? 'Select cards and declare any rank'
+              : 'Select cards to play as ${rankShortLabel(rank)}')
+        : (rank == null
+              ? 'Choose a rank'
+              : 'Playing as ${rankClaim(rank, count)}');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (claim != null)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.lock_outline,
+                  size: 14,
+                  color: kCardClubGreen,
+                  semanticLabel: 'Rank locked',
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    claim,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          if (table.winnerPlayerId == null &&
+              table.pendingWinnerPlayerId == null &&
+              (!locked || count > 0))
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              children: [
+                if (count > 0 && rank == null)
+                  Text(
+                    'Selected: $count',
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                Text(
+                  hint,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: count > 0 && rank != null
+                        ? kCardClubGreen
+                        : Colors.white70,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     );

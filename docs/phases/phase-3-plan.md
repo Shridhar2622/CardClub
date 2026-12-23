@@ -186,3 +186,11 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Advertise support for a single public table in join and rejoin messages. Track support per connection and default to the existing v1 format for older clients. Document the optional field in docs/protocol.md.
 - [x] For supporting players, omit only the repeated publicView inside privateView. Preserve the complete top-level table, private hand, challenger-only reveal, game log and recovery snapshots. Keep public-only seats unchanged.
 - [x] Compare serialized UTF-8 bytes for seeded four- and six-player deals and later moves. Check both formats, mixed versions, rejoin capability changes and privacy with local fixtures. Report measured savings separately from latency. Leave phone and connection testing to the user.
+
+## Step L.3 — Clearer gameplay cues (complete)
+
+- [x] Reuse the turn indicator. Say “Anyone can start” on the opening deal, “Your turn” on a personal turn and “Alex’s turn” while waiting. Keep last-card challenge choices explicit.
+- [x] Replace empty selection placeholders with the next useful action. Prompt for cards or a declaration when missing and preview the count and declared rank before play. Preserve flexible card counts and bluffing.
+- [x] Show the latest claim near Challenge, for example “Alex claimed 3 Queens”. Keep it through passes and clear it with the pile. Explain the result and who collects how many cards without exposing private cards.
+- [x] Reuse existing space without extra panels or taps. Preserve the fan, gestures, privacy mode, turn rules and pending feedback. Check narrow layouts, long names, passes and challenge outcomes locally. Leave phone and connection testing to the user. Install the approved build afterward.
+- [x] Show all 13 opening ranks with private in-hand highlights and a distinct selected rank.

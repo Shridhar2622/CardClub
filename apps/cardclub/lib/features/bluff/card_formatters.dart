@@ -31,3 +31,15 @@ String suitGlyph(Suit suit) {
 
 /// Returns whether [suit] is traditionally red (`hearts` or `diamonds`).
 bool isRedSuit(Suit suit) => suit == Suit.hearts || suit == Suit.diamonds;
+
+/// A public declaration, regardless of the cards actually played.
+String rankClaim(Rank rank, int count) {
+  final name = rank.name;
+  final title = '${name[0].toUpperCase()}${name.substring(1)}';
+  final suffix = count == 1
+      ? ''
+      : rank == Rank.six
+      ? 'es'
+      : 's';
+  return '$count $title$suffix';
+}

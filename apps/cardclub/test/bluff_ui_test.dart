@@ -78,6 +78,67 @@ class _StartRace extends SessionController {
 }
 
 void main() {
+  testWidgets('opening bluff can declare an absent rank on a narrow phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var state = _sampleState();
+    Future<void> render(String seat) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HandView(
+              key: ValueKey(seat),
+              playerNames: const {'A': 'An unusually long player name'},
+              playerView: state.viewFor(seat),
+              onPlay: (ids, rank) {
+                state = BluffEngine.apply(
+                  state,
+                  PlayCardsAction(
+                    playerId: seat,
+                    cardIds: ids,
+                    declaredRank: rank,
+                  ),
+                ).state;
+              },
+              onPass: () {},
+              onChallenge: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await render('A');
+    final queen = find.byKey(const ValueKey('declare_queen'));
+    final ace = find.byKey(const ValueKey('declare_ace'));
+    expect(
+      find.descendant(of: ace, matching: find.byIcon(Icons.circle)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: queen, matching: find.byIcon(Icons.circle)),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('lower_ace')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(queen);
+    await tester.tap(queen);
+    await tester.pump();
+    expect(find.text('Playing as 1 Queen'), findsOneWidget);
+    await tester.tap(find.text('Play 1'));
+    await tester.pump();
+    await render('B');
+    expect(queen, findsNothing);
+    expect(find.textContaining('claimed 1 Queen'), findsOneWidget);
+    state = BluffEngine.apply(state, PassAction(playerId: 'B')).state;
+    await render('C');
+    expect(find.textContaining('claimed 1 Queen'), findsOneWidget);
+  });
   testWidgets(
     'already-started lobby opens once and Android Back leaves the room',
     (tester) async {
@@ -983,7 +1044,7 @@ void main() {
       await tester.tap(marker);
       await tester.pumpAndSettle();
       expect(marker, findsNothing);
-      expect(find.text('Selected: 0'), findsOneWidget);
+      expect(find.text('Play'), findsOneWidget);
     },
   );
 
@@ -1183,7 +1244,7 @@ void main() {
               find.descendant(of: picker, matching: find.byType(Text)),
             )
             .map((t) => t.data),
-        ['A', '3', 'K'],
+        'A 2 3 4 5 6 7 8 9 10 J Q K'.split(' '),
       );
       await tester.tap(find.byType(PlayingCardWidget).first);
       await tester.pump();
@@ -1204,7 +1265,7 @@ void main() {
       await tester.tap(find.descendant(of: seats, matching: find.text('B')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Declaring: A'), findsOneWidget);
+      expect(find.textContaining('claimed 1 Ace'), findsOneWidget);
       expect(picker, findsNothing);
       expect(find.bySemanticsLabel('Rank locked'), findsOneWidget);
       await tester.ensureVisible(find.text('Challenge'));
