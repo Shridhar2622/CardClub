@@ -417,6 +417,18 @@ class BluffSessionClient {
     if (attempt != _attempt) throw StateError('Join cancelled.');
   }
 
+  /// Change only the seat bound to this transport.
+  Future<void> rename(String name) async {
+    final t = _transport;
+    if (t == null || !t.isConnected) throw StateError('Not connected to host.');
+    await t.send(ProtocolEnvelope(
+        type: 'rename',
+        seq: ++_clientSeq,
+        sessionId: _snapshot.sessionId,
+        playerId: _snapshot.playerId,
+        payload: {'name': name}));
+  }
+
   /// Sends a Bluff [action] to the authority.
   Future<void> sendAction(BluffAction action) async {
     final t = _transport;

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cardclub/features/lobby/display_name.dart';
+
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
@@ -70,6 +72,7 @@ class _WaitingLobbyScreenState extends ConsumerState<WaitingLobbyScreen> {
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
           title: const Text('Waiting Lobby'),
+          actions: const [NameButton()],
           automaticallyImplyLeading: false,
         ),
         body: lobby == null
@@ -177,6 +180,8 @@ class _WaitingLobbyScreenState extends ConsumerState<WaitingLobbyScreen> {
                                   child: Text(
                                     p.playerId == myId
                                         ? '${p.name} (You)'
+                                        : p.isHost
+                                        ? '${p.name} (Host)'
                                         : p.name,
                                     style: TextStyle(
                                       color: p.connected
@@ -185,15 +190,6 @@ class _WaitingLobbyScreenState extends ConsumerState<WaitingLobbyScreen> {
                                     ),
                                   ),
                                 ),
-                                if (p.isHost)
-                                  const Text(
-                                    'HOST',
-                                    style: TextStyle(
-                                      color: kCardClubGreen,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
                               ],
                             ),
                           ),

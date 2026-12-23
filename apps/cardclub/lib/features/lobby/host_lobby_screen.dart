@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cardclub/features/lobby/display_name.dart';
+
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
@@ -115,6 +117,7 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
             onPressed: _cancelHosting,
           ),
           actions: <Widget>[
+            if (lobby != null) const NameButton(),
             if (kDebugMode && lobby != null)
               IconButton(
                 tooltip: 'Host Diagnostics',
@@ -239,81 +242,42 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                               fontSize: 13,
                             ),
                           ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Use the same Wi-Fi or hotspot',
+                          style: TextStyle(color: Colors.white70),
+                        ),
                         if (ip != null)
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: <Widget>[
-                              Text(
-                                'Host: $ip:${session.port}',
-                                style: const TextStyle(
-                                  color: Colors.white70,
+                          Material(
+                            color: Colors.transparent,
+                            child: ExpansionTile(
+                              title: const Text(
+                                'Advanced',
+                                style: TextStyle(
+                                  color: Colors.white60,
                                   fontSize: 13,
                                 ),
                               ),
-                              IconButton(
-                                tooltip: 'Refresh IPs',
-                                icon: const Icon(
-                                  Icons.refresh,
-                                  size: 16,
-                                  color: kCardClubGreen,
+                              children: [
+                                SelectableText(
+                                  'Host IP  $ip    Port  ${session.port}',
                                 ),
-                                onPressed: () =>
-                                    unawaited(controller.refreshHostIps()),
-                              ),
-                            ],
-                          ),
-                        if (session.hostIps.any((c) => c.category == 'vpn'))
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4),
-                            child: Text(
-                              'VPN detected — turn OFF VPN if other phones cannot connect.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.amberAccent,
-                                fontSize: 11,
-                              ),
+                                for (final candidate in session.hostIps)
+                                  if (candidate.category != 'cellular' &&
+                                      candidate.category != 'vpn')
+                                    ChoiceChip(
+                                      label: Text(candidate.ip),
+                                      selected: candidate.ip == ip,
+                                      onSelected: (_) =>
+                                          controller.selectHostIp(candidate.ip),
+                                    ),
+                                TextButton(
+                                  onPressed: controller.refreshHostIps,
+                                  child: const Text('Refresh addresses'),
+                                ),
+                              ],
                             ),
                           ),
-                        if (ip != null && ip.startsWith('10.0.2.'))
-                          const Padding(
-                            padding: EdgeInsets.only(top: 6),
-                            child: Text(
-                              'Emulator NAT IP (10.0.2.x) cannot be reached by a physical phone directly. Host on the physical phone instead, or run: adb forward tcp:8765 tcp:8765',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.amberAccent,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        if (session.hostIps.length > 1) ...<Widget>[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            alignment: WrapAlignment.center,
-                            children: session.hostIps
-                                .map(
-                                  (candidate) => ChoiceChip(
-                                    label: Text(
-                                      '${candidate.interfaceName}: ${candidate.ip}',
-                                    ),
-                                    selected: candidate.ip == ip,
-                                    selectedColor: const Color(0xFF0A2414),
-                                    labelStyle: TextStyle(
-                                      color: candidate.ip == ip
-                                          ? kCardClubGreen
-                                          : Colors.white70,
-                                      fontSize: 12,
-                                    ),
-                                    onSelected: (_) =>
-                                        controller.selectHostIp(candidate.ip),
-                                  ),
-                                )
-                                .toList(growable: false),
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -352,7 +316,9 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                                 Expanded(
                                   child: Text(
                                     p.connected
-                                        ? p.name
+                                        ? (p.isHost
+                                              ? '${p.name} (Host)'
+                                              : p.name)
                                         : '${p.name} (Disconnected)',
                                     style: TextStyle(
                                       color: p.connected
@@ -361,26 +327,6 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                                     ),
                                   ),
                                 ),
-                                if (p.isHost)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF0A2414),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: kCardClubGreen),
-                                    ),
-                                    child: const Text(
-                                      'HOST',
-                                      style: TextStyle(
-                                        color: kCardClubGreen,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
                               ],
                             ),
                           ),

@@ -203,3 +203,23 @@ successful challenges respectively. Missing entries count as zero. Older snapsho
 without stats decode to empty totals. Completed multiplayer views also include
 `durationMs`, the authority's elapsed milliseconds from deal to confirmed win.
 Rematches use the existing start and snapshot messages with reset stats and advancing versions.
+
+## Phase 3K — Local discovery and display names
+
+Before WebSocket registration, a joinable host listens on UDP 8766. The guest sends
+`CardClub/1 find N` with a random decimal request ID N to local broadcasts and
+the Wi-Fi gateway when available. The host unicasts `CardClub/1 here N`.
+The guest unicasts `CardClub/1 check N CODE` to responding endpoints. A matching
+host returns `CardClub/1 room N SESSION PORT`, otherwise `CardClub/1 wrong N`.
+The guest collects responses across three 350 ms intervals. Different matching
+sessions require QR selection. No discovery packet registers a player. Discovery
+stops at match start or lobby closure. These messages use plaintext on a trusted LAN.
+The request ID correlates responses and does not authenticate a host. A responding
+device can see the submitted code. No identity, reconnect token or cards go in probes.
+
+The existing v1 QR and WebSocket join remain supported. Scan uses direct addresses
+and the expected session. Discovery and live renaming require updated peers.
+A connected seat may send a v1 `rename` envelope with payload `{"name":"Kai"}`.
+Validate session, bound transport, seat and sequence. Accept trimmed names of
+1–24 UTF-16 units without ASCII controls. Update only that seat and broadcast
+a versioned lobby_update. The Host suffix is derived from isHost on the client.

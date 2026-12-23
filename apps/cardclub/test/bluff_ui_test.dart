@@ -1191,21 +1191,19 @@ void main() {
     },
   );
 
-  testWidgets(
-    'JoinGameScreen validates empty IP before attempting network join',
-    (WidgetTester tester) async {
-      await tester.pumpWidget(
-        const ProviderScope(child: MaterialApp(home: JoinGameScreen())),
-      );
+  testWidgets('JoinGameScreen requires only a room code by default', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: JoinGameScreen())),
+    );
 
-      await tester.tap(find.text('Join Room'));
-      await tester.pump();
-      expect(
-        find.text('Enter the Host IP shown on the host phone.'),
-        findsOneWidget,
-      );
-    },
-  );
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Advanced'), findsOneWidget);
+    await tester.tap(find.text('Join Room'));
+    await tester.pump();
+    expect(find.text('Enter the 4-digit Room Code.'), findsOneWidget);
+  });
 
   testWidgets(
     'Multiplayer regression: HostLobbyScreen receives Player B join and enables Start Game',

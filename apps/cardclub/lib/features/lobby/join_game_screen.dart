@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
+import 'package:networking/networking.dart';
+import 'package:cardclub/features/lobby/display_name.dart';
+
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
@@ -22,12 +26,12 @@ class JoinGameScreen extends ConsumerStatefulWidget {
 }
 
 class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
-  final TextEditingController _nameController = TextEditingController(
-    text: 'Player',
-  );
+  String? _qrSession;
+  bool _advanced = false;
+
   final TextEditingController _ipController = TextEditingController();
   final TextEditingController _portController = TextEditingController(
-    text: '8765',
+    text: defaultRoomPort.toString(),
   );
   final TextEditingController _codeController = TextEditingController();
 
@@ -47,7 +51,6 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
 
   @override
   void dispose() {
-    _nameController.dispose();
     _ipController.dispose();
     _portController.dispose();
     _codeController.dispose();
@@ -77,10 +80,12 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
           port == null ||
           port < 1 ||
           port > 65535 ||
-          ip.isEmpty ||
+          !isLanAddress(ip) ||
           !RegExp(r'^\d{4}$').hasMatch(code)) {
         throw const FormatException('Incomplete room details in QR code.');
       }
+      _qrSession = room;
+      _advanced = false;
       _ipController.text = ip;
       _portController.text = '$port';
       _codeController.text = code;
@@ -89,7 +94,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
         joinCode: code,
         port: port,
         expectedSessionId: room,
-        fallbackIps: qrIps,
+        fallbackIps: qrIps.where(isLanAddress).toList(),
       );
     } on Object {
       if (!mounted || _leaving) return;
@@ -100,32 +105,33 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
   }
 
   Future<void> _joinManually() async {
-    final name = _nameController.text.trim();
-    final ip = _ipController.text.trim();
     final code = _codeController.text.trim();
-
-    if (name.isEmpty) {
-      setState(() => _validationError = 'Please enter your player name.');
-      return;
-    }
-    if (ip.isEmpty) {
-      setState(
-        () => _validationError = 'Enter the Host IP shown on the host phone.',
-      );
-      return;
-    }
-    if (code.length != 4 || int.tryParse(code) == null) {
+    if (!RegExp(r'^\d{4}$').hasMatch(code)) {
       setState(() => _validationError = 'Enter the 4-digit Room Code.');
       return;
     }
-
-    final port = int.tryParse(_portController.text.trim());
+    final ip = _advanced ? _ipController.text.trim() : '';
+    final port = _advanced
+        ? int.tryParse(_portController.text.trim())
+        : defaultRoomPort;
+    if (_advanced && !isLanAddress(ip)) {
+      setState(
+        () => _validationError =
+            'Enter the local IP from the host’s Advanced section.',
+      );
+      return;
+    }
     if (port == null || port < 1 || port > 65535) {
-      setState(() => _validationError = 'Enter the port shown by the host.');
+      setState(() => _validationError = 'Check the port in Advanced.');
       return;
     }
     setState(() => _validationError = null);
-    await _connectAndEnter(hostIp: ip, joinCode: code, port: port);
+    await _connectAndEnter(
+      hostIp: ip,
+      joinCode: code,
+      port: port,
+      expectedSessionId: _qrSession,
+    );
   }
 
   Future<void> _detectGatewayIp() async {
@@ -150,15 +156,17 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
     required int port,
     List<String> fallbackIps = const <String>[],
   }) async {
-    final name = _nameController.text.trim().isEmpty
-        ? 'Player'
-        : _nameController.text.trim();
+    final name = displayName.value;
+    if (name.isEmpty) {
+      await editName(context, first: true);
+      if (!mounted || _leaving) return;
+    }
     final ok = await ref
         .read(sessionControllerProvider.notifier)
         .joinRemote(
           expectedSessionId: expectedSessionId,
-          useGateway: true,
-          playerName: name,
+
+          playerName: displayName.value,
           hostIp: hostIp,
           joinCode: joinCode,
           port: port,
@@ -167,9 +175,9 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
     if (!ok || !mounted || _leaving) return;
 
     unawaited(
-      Navigator.of(context).pushReplacement(
-        BluffRoute(builder: (_) => const WaitingLobbyScreen()),
-      ),
+      Navigator.of(
+        context,
+      ).pushReplacement(BluffRoute(builder: (_) => const WaitingLobbyScreen())),
     );
   }
 
@@ -248,22 +256,16 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          TextField(
-            controller: _nameController,
-            enabled: !session.isBusy,
-            style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(
-              labelText: 'Your Name',
-              labelStyle: TextStyle(color: Colors.white60),
-              enabledBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: Color(0xFF333333)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: kCardClubGreen),
-              ),
+          ValueListenableBuilder<String>(
+            valueListenable: displayName,
+            builder: (_, name, _) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.person_outline, color: kCardClubGreen),
+              title: Text(name.isEmpty ? 'Set your name' : name),
+              trailing: const NameButton(inRoom: false),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           ElevatedButton.icon(
             onPressed: session.isBusy ? null : () => _joinOnce(_scanQr),
             style: ElevatedButton.styleFrom(
@@ -284,7 +286,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 12),
                 child: Text(
-                  'OR ENTER MANUALLY',
+                  'OR ENTER ROOM CODE',
                   style: TextStyle(color: Colors.white38, fontSize: 11),
                 ),
               ),
@@ -294,6 +296,11 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
           const SizedBox(height: 16),
           TextField(
             controller: _codeController,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) {
+              _qrSession = null;
+            },
+            onSubmitted: (_) => _joinOnce(_joinManually),
             enabled: !session.isBusy,
             keyboardType: TextInputType.number,
             maxLength: 4,
@@ -311,45 +318,6 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _ipController,
-            enabled: !session.isBusy,
-            keyboardType: TextInputType.url,
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              labelText: 'Host IP (e.g. 192.168.43.1)',
-              labelStyle: const TextStyle(color: Colors.white60),
-              suffixIcon: IconButton(
-                tooltip: 'Auto-detect Hotspot Host IP',
-                icon: const Icon(Icons.my_location, color: kCardClubGreen),
-                onPressed: session.isBusy ? null : _detectGatewayIp,
-              ),
-              enabledBorder: const OutlineInputBorder(
-                borderSide: BorderSide(color: Color(0xFF333333)),
-              ),
-              focusedBorder: const OutlineInputBorder(
-                borderSide: BorderSide(color: kCardClubGreen),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _portController,
-            enabled: !session.isBusy,
-            keyboardType: TextInputType.number,
-            style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(
-              labelText: 'Port (default 8765)',
-              labelStyle: TextStyle(color: Colors.white60),
-              enabledBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: Color(0xFF333333)),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: kCardClubGreen),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
           if (displayError != null) ...<Widget>[
             Container(
               padding: const EdgeInsets.all(12),
@@ -385,6 +353,60 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
                     'Join Room',
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Connect to the same Wi-Fi or hotspot as the host.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white60),
+          ),
+          ExpansionTile(
+            title: const Text(
+              'Advanced',
+              style: TextStyle(fontSize: 13, color: Colors.white60),
+            ),
+            onExpansionChanged: (open) => setState(() => _advanced = open),
+            children: [
+              TextField(
+                controller: _ipController,
+                enabled: !session.isBusy,
+                keyboardType: TextInputType.url,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  labelText: 'Host IP (e.g. 192.168.43.1)',
+                  labelStyle: const TextStyle(color: Colors.white60),
+                  suffixIcon: IconButton(
+                    tooltip: 'Auto-detect Hotspot Host IP',
+                    icon: const Icon(Icons.my_location, color: kCardClubGreen),
+                    onPressed: session.isBusy ? null : _detectGatewayIp,
+                  ),
+                  enabledBorder: const OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF333333)),
+                  ),
+                  focusedBorder: const OutlineInputBorder(
+                    borderSide: BorderSide(color: kCardClubGreen),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _portController,
+                enabled: !session.isBusy,
+                keyboardType: TextInputType.number,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Port',
+                  labelStyle: TextStyle(color: Colors.white60),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: Color(0xFF333333)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: kCardClubGreen),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
           ),
         ],
       ),

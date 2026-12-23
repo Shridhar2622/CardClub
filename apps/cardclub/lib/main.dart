@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/bot_setup_screen.dart';
+import 'package:cardclub/features/lobby/display_name.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
 import 'package:cardclub/features/lobby/host_lobby_screen.dart';
 import 'package:cardclub/features/lobby/join_game_screen.dart';
@@ -12,8 +13,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await loadName();
   runApp(const ProviderScope(child: CardClubApp()));
 }
 
@@ -39,9 +41,25 @@ class CardClubApp extends StatelessWidget {
 }
 
 /// Production Home Screen: Host Game and Join Game.
-class CardClubHomeScreen extends StatelessWidget {
+class CardClubHomeScreen extends StatefulWidget {
   /// Creates the home screen.
   const CardClubHomeScreen({super.key});
+  @override
+  State<CardClubHomeScreen> createState() => _HomeState();
+}
+
+class _HomeState extends State<CardClubHomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (displayName.value.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && displayName.value.isEmpty) {
+          unawaited(editName(context, first: true));
+        }
+      });
+    }
+  }
 
   void _openDevMenu(BuildContext context) {
     unawaited(
@@ -59,9 +77,7 @@ class CardClubHomeScreen extends StatelessWidget {
                   Navigator.of(ctx).pop();
                   unawaited(
                     Navigator.of(context).push(
-                      BluffRoute(
-                        builder: (_) => const CreateBluffGameScreen(),
-                      ),
+                      BluffRoute(builder: (_) => const CreateBluffGameScreen()),
                     ),
                   );
                 },
@@ -145,13 +161,22 @@ class CardClubHomeScreen extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white60, fontSize: 14),
                 ),
-                const SizedBox(height: 36),
+                ValueListenableBuilder<String>(
+                  valueListenable: displayName,
+                  builder: (context, name, _) => TextButton.icon(
+                    onPressed: () => editName(context),
+                    icon: const Icon(Icons.edit_outlined, size: 15),
+                    label: Text(name, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 ElevatedButton.icon(
                   onPressed: () {
                     unawaited(
                       Navigator.of(context).push(
                         BluffRoute(
-                          builder: (_) => const HostLobbyScreen(),
+                          builder: (_) =>
+                              HostLobbyScreen(hostName: displayName.value),
                         ),
                       ),
                     );
@@ -172,9 +197,7 @@ class CardClubHomeScreen extends StatelessWidget {
                   onPressed: () {
                     unawaited(
                       Navigator.of(context).push(
-                        BluffRoute(
-                          builder: (_) => const JoinGameScreen(),
-                        ),
+                        BluffRoute(builder: (_) => const JoinGameScreen()),
                       ),
                     );
                   },
@@ -194,9 +217,7 @@ class CardClubHomeScreen extends StatelessWidget {
                   onPressed: () {
                     unawaited(
                       Navigator.of(context).push(
-                        BluffRoute(
-                          builder: (_) => const BotSetupScreen(),
-                        ),
+                        BluffRoute(builder: (_) => const BotSetupScreen()),
                       ),
                     );
                   },

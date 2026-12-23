@@ -165,3 +165,12 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Show only when the pile is nonempty and lastPlayedByPlayerId matches the seat with a positive lastPlayCount. Keep through passes, replace on the next play and clear on a resolved challenge or cleared pile. Use existing public fields without changing rules or messages.
 - [x] Pop for 180 ms on a new play, including a repeat by the same player. Respect reduced motion. Avoid replay on passes or unrelated rebuilds.
 - [x] Keep testing and device installation paused at the user's request. Record any unverified checks.
+
+## Step K — Simple offline joining
+
+- [x] Bring only join-time room discovery forward from the Phase 4 backlog for this user-requested Phase 3 fix. Keep persistence and reconnect work deferred. No gameplay changes.
+- [x] Show QR and four digits on the host. Guest keeps their saved name and chooses Scan QR or a four-digit code. Hide technical fields and diagnostics behind Advanced, retain manual IP fallback and use the configured port automatically. Keep leading zeros.
+- [x] Use short-lived local room discovery for code entry. Respond only while hosting a joinable lobby. Do not broadcast codes, credentials or hands. Resolve the selected room before seating anyone. Handle multiple rooms and duplicate codes without silent misjoins. Document discovery in docs/protocol.md.
+- [x] Keep direct QR independent of discovery. Reject stale or non-LAN candidates, prioritize the shared interface and verify session identity. Preserve QR identity on retry. Bound attempts and clean up on cancellation. Separate invalid QR, wrong code, closed room and unreachable host errors. Offer an actionable retry when Wi-Fi blocks device communication.
+- [ ] User will check QR and code paths, stale addresses, blocked discovery, two rooms, hotspot host and shared Wi-Fi host, cancellation and backward compatibility. Keep performance benchmarks off. Document unverified device scenarios.
+- [x] User addition to Step K — Save a display name on first use, show the host role, and allow renaming in the lobby and during play. Bind changes to the existing seat.

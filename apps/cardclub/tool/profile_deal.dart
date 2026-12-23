@@ -6,6 +6,7 @@ import 'package:cardclub/features/bluff/bluff_game_screen.dart';
 import 'package:cardclub/features/bluff/bot_match_runner.dart';
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/lobby/bot_setup_screen.dart';
+import 'package:cardclub/features/lobby/display_name.dart';
 import 'package:cardclub/main.dart' show CardClubHomeScreen;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ import 'package:shared_models/shared_models.dart';
 // Standalone Android profile target. Keep timing batches until all runs end.
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  displayName.value = 'Benchmark';
   final key = GlobalKey<NavigatorState>();
   final frames = <FrameTiming>[];
   SchedulerBinding.instance.addTimingsCallback(frames.addAll);

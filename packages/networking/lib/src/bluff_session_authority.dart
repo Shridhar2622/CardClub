@@ -27,7 +27,7 @@ class _SessionPlayerRecord {
   });
 
   final String playerId;
-  final String name;
+  String name;
   final bool isHost;
   final String reconnectToken;
   bool connected = false;
@@ -218,6 +218,26 @@ class BluffSessionAuthority {
         return;
       }
       switch (envelope.type) {
+        case 'rename':
+          final raw = envelope.payload['name'];
+          final name = raw is String ? raw.trim() : '';
+          if (name.isEmpty ||
+              name.length > 24 ||
+              RegExp(r'[\x00-\x1f\x7f]').hasMatch(name)) {
+            _sendError(transport,
+                seq: envelope.seq,
+                playerId: record.playerId,
+                code: 'INVALID_NAME',
+                message: 'Enter a name of up to 24 characters.');
+            return;
+          }
+          if (envelope.seq <= record.lastClientSeq) return;
+          record.lastClientSeq = envelope.seq;
+          if (name != record.name) {
+            record.name = name;
+            _lobbyVersion++;
+            _broadcastLobby();
+          }
         case 'leave':
           _handleLeave(record.playerId);
           if (!record.isHost) unawaited(_release(transport));

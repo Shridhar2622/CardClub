@@ -310,3 +310,10 @@ Physical checks pending. Compare joining on hotspot and Wi-Fi, rescan after chan
 Both table layouts share a small gold and emerald count above the last player's seat. The badge reads the public last play and requires a nonempty pile. Passing preserves the count. A new play replaces it and a cleared pile removes it. Seat geometry and turn highlighting stay unchanged. The 180 ms pop respects reduced motion. No protocol or rule changes.
 
 Testing, analysis and installation skipped at user request. Unverified cases include compact wrapped seats, full table, same-player repeat plays, passes, challenge resolution and accessibility.
+
+## Step K — Offline joining and player names
+
+- Moved lobby-only discovery into Phase 3 at user request. Retained direct QR and manual fallback in Advanced. Excluded mobile data including the realme seth_lte interface and VPN candidates. The screenshot established a timeout but not its exact cause.
+- Added locally saved first-use names and profile edits. Multiplayer changes use the existing seat and versioned lobby list. Gameplay and hand projections stay unchanged.
+- Earlier local networking run passed 18 tests including a loopback discovery, code mismatch, stale session, rename and play scenario. Initial Flutter run had 60 passes and one host lobby Material assertion. Wrapped Advanced in a transparent Material. User requested no further connection testing and will verify devices. Final UI and discovery on an actual hotspot remain unverified. Both devices need the update for code-only joining. Networks that isolate clients may block both discovery and direct connections.
+- Final profile build installed and launched on the realme RMX3761. No further connection testing performed.

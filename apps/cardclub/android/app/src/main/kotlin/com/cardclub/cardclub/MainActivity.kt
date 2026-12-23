@@ -12,6 +12,26 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val profile = getSharedPreferences("cardclub_profile", MODE_PRIVATE)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cardclub/profile")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "name" -> result.success(profile.getString("name", null))
+                    "save" -> {
+                        profile.edit().putString("name", call.arguments as String).apply()
+                        result.success(null)
+                    }
+                    "broadcasts" -> result.success(runCatching {
+                        java.net.NetworkInterface.getNetworkInterfaces().toList()
+                            .filter { it.isUp && !it.isLoopback && !it.isPointToPoint &&
+                                Regex("^(wlan|ap|swlan|softap|eth|wifi|br|rndis)").containsMatchIn(it.name) }
+                            .flatMap { it.interfaceAddresses }
+                            .mapNotNull { it.broadcast?.hostAddress }
+                            .distinct()
+                    }.getOrDefault(emptyList<String>()))
+                    else -> result.notImplemented()
+                }
+            }
         val prefs = getSharedPreferences("game_feedback", MODE_PRIVATE)
         val pool = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)

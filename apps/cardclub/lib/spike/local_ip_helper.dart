@@ -123,10 +123,11 @@ class _ScoredCandidate {
 
 String _classifyInterface({required String ip, required String interfaceName}) {
   if (ip.startsWith('10.0.2.')) return 'emulator_nat';
-  if (interfaceName.contains('rmnet') || interfaceName.contains('ccmni')) {
+  if (RegExp(r'^(rmnet|ccmni|seth|pdp|wwan|v4-rmnet|v4-ccmni)')
+      .hasMatch(interfaceName)) {
     return 'cellular';
   }
-  if (interfaceName.contains('tun') || interfaceName.contains('ppp')) {
+  if (RegExp(r'^(tun|ppp|wg|ipsec|utun)').hasMatch(interfaceName)) {
     return 'vpn';
   }
   if (interfaceName.contains('ap') ||

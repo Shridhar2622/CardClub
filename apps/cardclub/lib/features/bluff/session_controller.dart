@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cardclub/spike/local_ip_helper.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:game_engine/game_engine.dart';
 import 'package:networking/networking.dart';
@@ -16,7 +17,7 @@ class SessionUiState {
     this.hostIps = const <LocalIpCandidate>[],
     this.selectedHostIp,
     this.boundAddress = 'unbound',
-    this.port = 8765,
+    this.port = defaultRoomPort,
     this.snapshot,
     this.diagnostics = const <ConnectionDiagnosticEntry>[],
     this.localError,
@@ -51,6 +52,16 @@ class SessionUiState {
 
   /// Keep a manual choice only while the interface still exists.
   SessionUiState withHostIps(List<LocalIpCandidate> ips) {
+    ips = ips
+        .where(
+          (c) =>
+              isLanAddress(c.ip) &&
+              !c.isLoopback &&
+              !c.isLinkLocal &&
+              c.category != 'cellular' &&
+              c.category != 'vpn',
+        )
+        .toList();
     if (ips.length == hostIps.length &&
         ips.indexed.every((entry) {
           final (i, candidate) = entry;
@@ -64,9 +75,7 @@ class SessionUiState {
     final selected =
         ips.where((c) => c.ip == selectedHostIp).firstOrNull ??
         ips.where((c) => c.category == 'hotspot_wifi').firstOrNull ??
-        ips
-            .where((c) => c.category != 'cellular' && c.category != 'vpn')
-            .firstOrNull;
+        ips.firstOrNull;
     return copyWith(
       hostIps: ips,
       selectedHostIp: selected?.ip,
@@ -116,6 +125,45 @@ class SessionController extends Notifier<SessionUiState> {
   StreamSubscription<BluffClientSnapshot>? _clientSub;
   int _generation = 0;
   int _ipScan = 0;
+  RawDatagramSocket? _advert;
+  RoomSearch? _search;
+
+  Future<bool> rename(String name) async {
+    final client = _client;
+    if (client == null || !client.currentSnapshot.connected) return false;
+    bool confirmed(BluffClientSnapshot s) =>
+        s.lobby?.players.any(
+          (p) => p.playerId == s.playerId && p.name == name,
+        ) ==
+        true;
+    if (confirmed(client.currentSnapshot)) return true;
+    try {
+      await client.rename(name);
+      if (!confirmed(client.currentSnapshot)) {
+        await client.snapshots
+            .firstWhere(confirmed)
+            .timeout(const Duration(seconds: 3));
+      }
+      return identical(client, _client);
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<List<String>> _destinations() async {
+    final gateway = await discoverHotspotGatewayIp();
+    final targets = <String>[
+      if (gateway != null && isLanAddress(gateway)) gateway,
+    ];
+    try {
+      final broadcasts = await const MethodChannel('cardclub/profile')
+          .invokeListMethod<String>('broadcasts');
+      targets.addAll((broadcasts ?? <String>[]).where(isLanAddress));
+    } on Object {
+      // The limited broadcast still works when interface details are unavailable.
+    }
+    return targets;
+  }
 
   @override
   SessionUiState build() {
@@ -139,7 +187,7 @@ class SessionController extends Notifier<SessionUiState> {
       BluffSessionAuthority authority;
       try {
         authority = await BluffSessionAuthority.start(
-          port: 8765,
+          port: defaultRoomPort,
           hostName: hostName,
         );
       } on SocketException {
@@ -154,6 +202,16 @@ class SessionController extends Notifier<SessionUiState> {
         return;
       }
       _authority = authority;
+      final advert = await advertiseRoom(
+        sessionId: authority.sessionId,
+        code: authority.joinCode,
+        port: authority.port,
+      );
+      if (generation != _generation) {
+        advert?.close();
+        return;
+      }
+      _advert = advert;
 
       final pair = LoopbackTransportPair.create();
       authority.attachHostLoopback(pair.serverSide);
@@ -227,7 +285,7 @@ class SessionController extends Notifier<SessionUiState> {
     required String playerName,
     required String hostIp,
     required String joinCode,
-    int port = 8765,
+    int port = defaultRoomPort,
     List<String> fallbackIps = const <String>[],
   }) async {
     final generation = ++_generation;
@@ -235,6 +293,42 @@ class SessionController extends Notifier<SessionUiState> {
     if (generation != _generation) return false;
     state = SessionUiState(isHost: false, isBusy: true, port: port);
 
+    if (hostIp.isEmpty) {
+      final search = _search = RoomSearch();
+      final destinations = await _destinations().timeout(
+        const Duration(milliseconds: 600),
+        onTimeout: () => <String>[],
+      );
+      if (generation != _generation) return false;
+      final rooms = await search.find(
+        joinCode,
+        destinations: destinations,
+        expectedSessionId: expectedSessionId,
+      );
+      if (generation != _generation) return false;
+      _search = null;
+      final distinct = rooms.map((room) => room.sessionId).toSet();
+      if (distinct.length != 1) {
+        state = state.copyWith(
+          isBusy: false,
+          localError: distinct.length > 1
+              ? 'Two rooms share this code. Scan the host’s QR to choose.'
+              : search.wrongCode
+              ? 'Room code does not match. Check the four digits or scan the QR.'
+              : 'Room not found. Connect to the same Wi-Fi or hotspot and scan the host’s QR.',
+        );
+        return false;
+      }
+      final room = rooms.first;
+      expectedSessionId = room.sessionId;
+      port = room.port;
+      hostIp = room.ip;
+      fallbackIps = rooms
+          .skip(1)
+          .where((other) => other.port == port)
+          .map((other) => other.ip)
+          .toList();
+    }
     final orderedIps = <String>{
       for (final raw in [hostIp, ...fallbackIps])
         if (InternetAddress.tryParse(raw.trim())?.type ==
@@ -318,20 +412,11 @@ class SessionController extends Notifier<SessionUiState> {
     final String message;
     if (wrongRoom && lastError is! StateError) {
       message = const RoomMismatchException().toString();
-    } else if (lastError is TimeoutException) {
-      message =
-          'Could not reach host at ${orderedIps.join(", ")}:$port (timed out). '
-          'Make sure both devices are on the same hotspot, VPN is OFF, and the Host IP matches the hotspot interface.';
-    } else if (lastError is SocketException) {
-      message =
-          'Host unreachable at ${orderedIps.join(", ")}:$port (${lastError.message}). '
-          'Check the Host IP, turn off any VPN, and verify hotspot connection.';
     } else if (lastError is StateError) {
       message = lastError.message;
     } else {
-      message = 'Failed to join session: $lastError';
+      message = 'Could not reach the host. Check that both phones are on the same Wi-Fi or hotspot. Try scanning a fresh QR or switch to the host’s hotspot.';
     }
-
     state = SessionUiState(
       isHost: false,
       isBusy: false,
@@ -383,6 +468,8 @@ class SessionController extends Notifier<SessionUiState> {
     if (authority == null) return false;
     try {
       authority.startGame(config: config);
+      _advert?.close();
+      _advert = null;
       state = state.copyWith(clearError: true);
       return true;
     } on Object catch (e) {
@@ -421,6 +508,10 @@ class SessionController extends Notifier<SessionUiState> {
 
   Future<void> _cleanup() async {
     // Detach synchronously so a newer room cannot be closed by an older exit.
+    _search?.cancel();
+    _search = null;
+    _advert?.close();
+    _advert = null;
     final subscription = _clientSub;
     final client = _client;
     final authority = _authority;

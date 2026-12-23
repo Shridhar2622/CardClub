@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cardclub/features/lobby/display_name.dart';
+
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/bluff_controller.dart';
 import 'package:cardclub/features/bluff/bot_match_runner.dart';
@@ -97,7 +99,10 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
       );
     }
     if (widget.isBotMode) {
-      return _buildBotModeScreen();
+      return ValueListenableBuilder<String>(
+        valueListenable: displayName,
+        builder: (_, _, _) => _buildBotModeScreen(),
+      );
     }
     return _buildLocalDevScreen();
   }
@@ -131,7 +136,10 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
         durationMs: botRunner.finalDurationMs,
         rematch: botRunner.finalDurationMs == null ? null : botRunner.rematch,
         gameLog: botState.gameLog,
-        playerNames: const <String, String>{},
+        playerNames: {
+          if (displayName.value.isNotEmpty && botState.humanPlayerId != null)
+            botState.humanPlayerId!: displayName.value,
+        },
         connected: true,
         errorMessage: botState.errorMessage,
         onClearError: botRunner.clearError,
@@ -246,7 +254,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
 
     final playerNames = <String, String>{
       for (final p in snapshot.lobby?.players ?? const <LobbyPlayer>[])
-        p.playerId: p.name,
+        p.playerId: p.isHost ? '${p.name} (Host)' : p.name,
     };
 
     final errorMsg = session.localError ?? snapshot.errorMessage;
@@ -427,6 +435,8 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
                 )
               : Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: <Widget>[
+            if (widget.isMultiplayer || (widget.isBotMode && !spectator))
+              NameButton(inRoom: widget.isMultiplayer),
             Builder(
               builder: (context) => IconButton(
                 tooltip: 'Game feedback',
