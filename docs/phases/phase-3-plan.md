@@ -180,3 +180,9 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Separate tap feedback from authoritative updates. Give Play, Pass and Challenge immediate local feedback and guard repeated submissions while awaiting confirmation. Keep selected cards on rejection and release pending controls on errors, disconnect, exit or recovery. Do not advance turns or reveal cards locally.
 - [x] Remove the redundant controller update after a successful send when there is no error to clear. Share public projection work across recipients of the same move and reuse the decoded public view where safe. Keep player-specific projections isolated and preserve the v1 wire format. Leave payload changes for L.2.
 - [x] Add focused local checks for repeated taps, rejected actions, private hand isolation and unchanged rules. Separate client feedback time from round-trip and rendering time in any measurements. Leave connection testing to the user and run no phone benchmarks. Record unverified latency.
+
+## Step L.2 — Smaller multiplayer updates
+
+- [x] Advertise support for a single public table in join and rejoin messages. Track support per connection and default to the existing v1 format for older clients. Document the optional field in docs/protocol.md.
+- [x] For supporting players, omit only the repeated publicView inside privateView. Preserve the complete top-level table, private hand, challenger-only reveal, game log and recovery snapshots. Keep public-only seats unchanged.
+- [x] Compare serialized UTF-8 bytes for seeded four- and six-player deals and later moves. Check both formats, mixed versions, rejoin capability changes and privacy with local fixtures. Report measured savings separately from latency. Leave phone and connection testing to the user.

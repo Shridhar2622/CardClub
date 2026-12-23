@@ -45,6 +45,7 @@ Sent when connecting for the first time or reconnecting with a stored token.
   "payload": {
     "playerName": "Aarav",
     "joinCode": "4829",
+    "singlePublicView": true,
     "reconnectToken": null
   }
 }
@@ -130,6 +131,8 @@ Signals connected clients to transition from the Waiting Lobby to the Bluff game
 ```
 
 ### `state_update` (Authority → Per-Client)
+The optional boolean `join.payload.singlePublicView` is negotiated on each join, including reconnects. Only literal `true` allows the authority to omit `privateView.publicView`. The complete table remains in `payload.publicView` in the same message. Clients use that table when decoding their private view. No earlier message is needed. Missing or unsupported flags preserve the original nested copy. An older authority may ignore the flag and send both copies.
+
 Pushes a full projected snapshot to a single client. Players receive `publicView()` and their own `viewFor(playerId)`. Dedicated hosts and returning players who missed the current deal receive only the public view. A null `privateView` clears any previous hand. The snapshot never contains another player's private hand.
 
 ```json
@@ -196,7 +199,7 @@ latest play and awards the entire pile to the losing side.
 
 ## Bluff public match totals (Phase 3C.13)
 
-Both public view copies in v1 state updates include an additive `stats` object.
+Every public view in v1 state updates includes an additive `stats` object.
 `turns` counts accepted plays, passes and challenges. `largestPile` is the peak card count.
 `played`, `challenges` and `catches` map seat IDs to cards played, challenges made and
 successful challenges respectively. Missing entries count as zero. Older snapshots

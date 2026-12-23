@@ -323,3 +323,15 @@ Testing, analysis and installation skipped at user request. Unverified cases inc
 - Play, Pass and Challenge signal a pending move in the action row. Repeated taps are guarded across hand layout changes. The authority still decides turns and accepted cards. Rejection retains the selection. Disconnect, exit, a fresh table, an error or an eight-second timeout clears the guard. Timeout warns the player and does not retry.
 - Removed the extra UI update after writing a move. Build one public projection, JSON map and log per broadcast. Compute each private hand and challenger reveal independently. Decode the public table once per snapshot. Protocol v1 still carries both public copies. No gameplay or protocol change.
 - Passed 43 local Dart tests, 52 selected Flutter checks, Dart analysis and Flutter analysis. Fixed a touch ID collision in the divider test. Connection checks and phone profiling excluded by request. No end-to-end latency measurement or installation. Manual check pending for delayed confirmation, rejected moves and reconnect during submission on two phones.
+
+## Step L.2 — Smaller multiplayer updates
+
+- Added optional singlePublicView to v1 joins. Only supporting connections omit the duplicate public table inside privateView. Rejoin negotiates again. The host still sends full snapshots and separate private hands. No gameplay changes. See docs/protocol.md.
+- Seed 42, one playing host, all guests updated. Compared total guest UTF-8 JSON envelope bytes with the same updates reconstructed in the original shape. Excludes host loopback, framing and compression.
+
+| Players | Deal | First play | Challenge |
+| --- | --- | --- | --- |
+| 4 | 6433 → 4696 | 6562 → 4792 | 7651 → 5539 |
+| 6 | 9993 → 6728 | 10248 → 6928 | 11901 → 8011 |
+
+- Four in-memory tests and both analyzers passed. Checked mixed formats, reconnect in both directions, separate hands, challenger-only reveal and dedicated public table. No live connections, phone installation or latency measurements. Manual check pending for two devices with mixed versions and rejoin.

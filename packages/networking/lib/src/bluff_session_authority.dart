@@ -120,6 +120,8 @@ class BluffSessionAuthority {
       <String, _SessionPlayerRecord>{};
   final _subscriptions =
       Map<GameTransport, List<StreamSubscription<dynamic>>>.identity();
+  // The same seat can reconnect from a different app version.
+  final _singleTable = Set<GameTransport>.identity();
   bool _closed = false;
   final StreamController<LobbySnapshot> _lobbyController =
       StreamController<LobbySnapshot>.broadcast();
@@ -197,6 +199,11 @@ class BluffSessionAuthority {
           record.connected &&
           identical(record.transport, transport);
       if (envelope.type == 'join') {
+        if (envelope.payload['singlePublicView'] == true) {
+          _singleTable.add(transport);
+        } else {
+          _singleTable.remove(transport);
+        }
         if (ownsSeat) {
           // Re-send this connection's snapshot without changing membership.
           _sendJoined(record, rejoined: true);
@@ -265,6 +272,7 @@ class BluffSessionAuthority {
   }
 
   Future<void> _release(GameTransport transport) async {
+    _singleTable.remove(transport);
     final listeners = _subscriptions.remove(transport);
     if (listeners == null) return;
     await Future.wait(listeners.map((sub) => sub.cancel()));
@@ -660,6 +668,9 @@ class BluffSessionAuthority {
       final id = record.playerId;
       final playing = state.hands.containsKey(id) &&
           (id != hostPlayerId || _config.hostPlays);
+      final privateJson =
+          playing ? batch.viewFor(id).toJson(publicJson: publicJson) : null;
+      if (_singleTable.contains(transport)) privateJson?.remove('publicView');
       _sendTo(
         transport,
         ProtocolEnvelope(
@@ -670,9 +681,7 @@ class BluffSessionAuthority {
           payload: <String, dynamic>{
             'version': _stateVersion,
             'publicView': publicJson,
-            'privateView': playing
-                ? batch.viewFor(id).toJson(publicJson: publicJson)
-                : null,
+            'privateView': privateJson,
             'gameLog': log,
           },
         ),

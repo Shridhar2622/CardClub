@@ -393,6 +393,7 @@ class BluffSessionClient {
           payload: <String, dynamic>{
             'playerName': playerName,
             'joinCode': joinCode,
+            'singlePublicView': true,
             if (_snapshot.reconnectToken != null)
               'reconnectToken': _snapshot.reconnectToken,
           },
