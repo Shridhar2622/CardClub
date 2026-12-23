@@ -349,15 +349,15 @@ class BluffSessionClient {
                 envelope.payload['privateView'] as Map<String, dynamic>?;
             final rawLog = envelope.payload['gameLog'] as List<dynamic>? ??
                 const <dynamic>[];
+            final table =
+                rawPublic == null ? null : BluffPublicView.fromJson(rawPublic);
             _emit(
               _snapshot.copyWith(
                 gameStarted: true,
-                publicView: rawPublic != null
-                    ? BluffPublicView.fromJson(rawPublic)
-                    : _snapshot.publicView,
+                publicView: table,
                 clearPrivateView: rawPrivate == null,
                 privateView: rawPrivate != null
-                    ? BluffPlayerView.fromJson(rawPrivate)
+                    ? BluffPlayerView.fromJson(rawPrivate, table: table)
                     : null,
                 gameLog: rawLog.cast<String>(),
                 clearError: true,

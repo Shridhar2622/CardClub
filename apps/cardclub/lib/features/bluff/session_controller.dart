@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cardclub/spike/local_ip_helper.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:game_engine/game_engine.dart';
@@ -120,6 +121,30 @@ final sessionControllerProvider =
 /// Coordinates [BluffSessionAuthority] (host) and [BluffSessionClient]
 /// (both host via [LoopbackTransport] and joiners via [WebSocketTransport]).
 class SessionController extends Notifier<SessionUiState> {
+  // Only the action row listens. A successful socket write is not acceptance.
+  final _pending = ValueNotifier<BluffAction?>(null);
+  ValueListenable<BluffAction?> get pendingMove => _pending;
+  Timer? _moveTimeout;
+
+  void _finishMove() {
+    _moveTimeout?.cancel();
+    _moveTimeout = null;
+    _pending.value = null;
+  }
+
+  void _receive(BluffSessionClient client, BluffClientSnapshot snap) {
+    if (!identical(client, _client)) return;
+    final changed = !identical(state.snapshot?.publicView, snap.publicView);
+    if (changed || !snap.connected || snap.errorMessage != null) {
+      _finishMove();
+    }
+    state = state.copyWith(
+      snapshot: snap,
+      diagnostics: snap.diagnostics,
+      clearError: changed,
+    );
+  }
+
   BluffSessionAuthority? _authority;
   BluffSessionClient? _client;
   StreamSubscription<BluffClientSnapshot>? _clientSub;
@@ -170,6 +195,7 @@ class SessionController extends Notifier<SessionUiState> {
     ref.onDispose(() {
       _generation++;
       unawaited(_cleanup());
+      _pending.dispose();
     });
     return const SessionUiState();
   }
@@ -221,10 +247,7 @@ class SessionController extends Notifier<SessionUiState> {
         joinCode: authority.joinCode,
       );
       _client = client;
-      _clientSub = client.snapshots.listen((snap) {
-        if (!identical(client, _client)) return;
-        state = state.copyWith(snapshot: snap);
-      });
+      _clientSub = client.snapshots.listen((snap) => _receive(client, snap));
 
       await client.connect(
         transport: pair.clientSide,
@@ -374,10 +397,7 @@ class SessionController extends Notifier<SessionUiState> {
           port: port,
         );
         _client = client;
-        _clientSub = client.snapshots.listen((snap) {
-          if (!identical(client, _client)) return;
-          state = state.copyWith(snapshot: snap, diagnostics: snap.diagnostics);
-        });
+        _clientSub = client.snapshots.listen((snap) => _receive(client, snap));
 
         await client.connect(
           expectedSessionId: expectedSessionId,
@@ -481,13 +501,26 @@ class SessionController extends Notifier<SessionUiState> {
   /// Sends a Bluff action from the local player (Host or Joiner).
   Future<void> sendAction(BluffAction action) async {
     final client = _client;
-    if (client == null) return;
+    if (client == null ||
+        _pending.value != null ||
+        !client.currentSnapshot.connected) {
+      return;
+    }
+    if (state.localError != null) state = state.copyWith(clearError: true);
+    _pending.value = action;
+    _moveTimeout = Timer(const Duration(seconds: 8), () {
+      _finishMove();
+      state = state.copyWith(
+        localError: 'No confirmation yet. Check the table before trying again.',
+      );
+    });
     try {
       await client.sendAction(action);
-      if (!identical(client, _client)) return;
-      state = state.copyWith(clearError: true);
     } on Object catch (e) {
-      if (!identical(client, _client)) return;
+      if (!identical(client, _client) || !identical(_pending.value, action)) {
+        return;
+      }
+      _finishMove();
       state = state.copyWith(localError: '$e');
     }
   }
@@ -507,6 +540,7 @@ class SessionController extends Notifier<SessionUiState> {
   }
 
   Future<void> _cleanup() async {
+    _finishMove();
     // Detach synchronously so a newer room cannot be closed by an older exit.
     _search?.cancel();
     _search = null;

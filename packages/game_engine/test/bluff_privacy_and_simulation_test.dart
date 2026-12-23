@@ -57,6 +57,20 @@ void main() {
       final p1ViewAfter = state.viewFor('p1');
       final p3ViewAfter = state.viewFor('p3');
       final publicAfter = state.publicView();
+      final batch = state.projectViews();
+      final shared = batch.table.toJson();
+      for (final id in state.playerIds) {
+        final seat = batch.viewFor(id);
+        expect(seat.publicView, same(batch.table));
+        final wire = seat.toJson(publicJson: shared);
+        expect(wire, state.viewFor(id).toJson());
+        expect(wire['publicView'], same(shared));
+        final decoded = BluffPlayerView.fromJson(wire, table: batch.table);
+        expect(decoded.publicView, same(batch.table));
+        expect(decoded.toJson(), wire);
+        expect(decoded.lastChallengeReveal != null, id == 'p2');
+      }
+      expect(() => batch.viewFor('absent'), throwsArgumentError);
 
       expect(
         p2ViewAfter.lastChallengeReveal?.revealedCards.map((c) => c.cardId),

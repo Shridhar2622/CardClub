@@ -174,3 +174,9 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Keep direct QR independent of discovery. Reject stale or non-LAN candidates, prioritize the shared interface and verify session identity. Preserve QR identity on retry. Bound attempts and clean up on cancellation. Separate invalid QR, wrong code, closed room and unreachable host errors. Offer an actionable retry when Wi-Fi blocks device communication.
 - [ ] User will check QR and code paths, stale addresses, blocked discovery, two rooms, hotspot host and shared Wi-Fi host, cancellation and backward compatibility. Keep performance benchmarks off. Document unverified device scenarios.
 - [x] User addition to Step K — Save a display name on first use, show the host role, and allow renaming in the lobby and during play. Bind changes to the existing seat.
+
+## Step L.1 — Multiplayer response time
+
+- [x] Separate tap feedback from authoritative updates. Give Play, Pass and Challenge immediate local feedback and guard repeated submissions while awaiting confirmation. Keep selected cards on rejection and release pending controls on errors, disconnect, exit or recovery. Do not advance turns or reveal cards locally.
+- [x] Remove the redundant controller update after a successful send when there is no error to clear. Share public projection work across recipients of the same move and reuse the decoded public view where safe. Keep player-specific projections isolated and preserve the v1 wire format. Leave payload changes for L.2.
+- [x] Add focused local checks for repeated taps, rejected actions, private hand isolation and unchanged rules. Separate client feedback time from round-trip and rendering time in any measurements. Leave connection testing to the user and run no phone benchmarks. Record unverified latency.

@@ -315,14 +315,16 @@ class BluffPlayerView {
   });
 
   /// Deserializes from JSON.
-  factory BluffPlayerView.fromJson(Map<String, dynamic> json) {
+  factory BluffPlayerView.fromJson(Map<String, dynamic> json,
+      {BluffPublicView? table}) {
     final rawHand = json['hand'] as List<dynamic>;
     final rawReveal = json['lastChallengeReveal'] as Map<String, dynamic>?;
     return BluffPlayerView(
       playerId: json['playerId'] as String,
-      publicView: BluffPublicView.fromJson(
-        json['publicView'] as Map<String, dynamic>,
-      ),
+      publicView: table ??
+          BluffPublicView.fromJson(
+            json['publicView'] as Map<String, dynamic>,
+          ),
       hand: rawHand
           .cast<Map<String, dynamic>>()
           .map(PlayingCard.fromJson)
@@ -345,9 +347,10 @@ class BluffPlayerView {
   final BluffChallengeReveal? lastChallengeReveal;
 
   /// Serializes to JSON.
-  Map<String, dynamic> toJson() => <String, dynamic>{
+  Map<String, dynamic> toJson({Map<String, dynamic>? publicJson}) =>
+      <String, dynamic>{
         'playerId': playerId,
-        'publicView': publicView.toJson(),
+        'publicView': publicJson ?? publicView.toJson(),
         'hand': hand.map((c) => c.toJson()).toList(),
         'lastChallengeReveal': lastChallengeReveal?.toJson(),
       };

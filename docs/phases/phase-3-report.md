@@ -317,3 +317,9 @@ Testing, analysis and installation skipped at user request. Unverified cases inc
 - Added locally saved first-use names and profile edits. Multiplayer changes use the existing seat and versioned lobby list. Gameplay and hand projections stay unchanged.
 - Earlier local networking run passed 18 tests including a loopback discovery, code mismatch, stale session, rename and play scenario. Initial Flutter run had 60 passes and one host lobby Material assertion. Wrapped Advanced in a transparent Material. User requested no further connection testing and will verify devices. Final UI and discovery on an actual hotspot remain unverified. Both devices need the update for code-only joining. Networks that isolate clients may block both discovery and direct connections.
 - Final profile build installed and launched on the realme RMX3761. No further connection testing performed.
+
+## Step L.1 — Multiplayer response time
+
+- Play, Pass and Challenge signal a pending move in the action row. Repeated taps are guarded across hand layout changes. The authority still decides turns and accepted cards. Rejection retains the selection. Disconnect, exit, a fresh table, an error or an eight-second timeout clears the guard. Timeout warns the player and does not retry.
+- Removed the extra UI update after writing a move. Build one public projection, JSON map and log per broadcast. Compute each private hand and challenger reveal independently. Decode the public table once per snapshot. Protocol v1 still carries both public copies. No gameplay or protocol change.
+- Passed 43 local Dart tests, 52 selected Flutter checks, Dart analysis and Flutter analysis. Fixed a touch ID collision in the divider test. Connection checks and phone profiling excluded by request. No end-to-end latency measurement or installation. Manual check pending for delayed confirmation, rejected moves and reconnect during submission on two phones.

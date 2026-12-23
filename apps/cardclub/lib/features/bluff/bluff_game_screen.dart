@@ -1017,6 +1017,12 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
           (playerView.publicView.isOpeningPlay ||
               playerView.publicView.currentTurnPlayerId == playerView.playerId),
       child: HandView(
+        pendingMove: widget.isMultiplayer
+            ? ref.read(sessionControllerProvider.notifier).pendingMove
+            : null,
+        connected:
+            !widget.isMultiplayer ||
+            ref.read(sessionControllerProvider).snapshot?.connected == true,
         playerView: playerView,
         playerNames: playerNames,
         onPlay: (cardIds, declaredRank) {

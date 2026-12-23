@@ -312,8 +312,18 @@ class BluffState {
     );
   }
 
+  /// One public projection for a broadcast, with private views bound to this state.
+  ({BluffPublicView table, BluffPlayerView Function(String) viewFor})
+      projectViews({int? durationMs}) {
+    final table = publicView(durationMs: durationMs);
+    return (table: table, viewFor: (id) => _viewFor(id, table));
+  }
+
   /// Projects [playerId]'s private view (hand + challenger-only reveal).
-  BluffPlayerView viewFor(String playerId, {int? durationMs}) {
+  BluffPlayerView viewFor(String playerId, {int? durationMs}) =>
+      _viewFor(playerId, publicView(durationMs: durationMs));
+
+  BluffPlayerView _viewFor(String playerId, BluffPublicView table) {
     final hand = hands[playerId];
     if (hand == null) {
       throw ArgumentError.value(playerId, 'playerId', 'Unknown player.');
@@ -321,7 +331,7 @@ class BluffState {
     final reveal = lastChallengeReveal;
     return BluffPlayerView(
       playerId: playerId,
-      publicView: publicView(durationMs: durationMs),
+      publicView: table,
       hand: hand,
       lastChallengeReveal:
           (reveal != null && reveal.challengerId == playerId) ? reveal : null,

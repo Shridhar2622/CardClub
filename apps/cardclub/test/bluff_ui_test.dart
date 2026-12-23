@@ -240,6 +240,107 @@ void main() {
       expect(tester.getCenter(eight).dx, closeTo(212, 1));
     },
   );
+  testWidgets('pending play blocks duplicate taps and retains rejected cards', (
+    tester,
+  ) async {
+    final pending = ValueNotifier<BluffAction?>(null);
+    addTearDown(pending.dispose);
+    var sends = 0;
+    final deal = _sampleState();
+    Future<void> render(BluffState state) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HandView(
+            playerView: state.viewFor('A'),
+            pendingMove: pending,
+            onPlay: (ids, rank) {
+              sends++;
+              pending.value = PlayCardsAction(
+                playerId: 'A',
+                cardIds: ids,
+                declaredRank: rank,
+              );
+            },
+            onPass: () => fail('unexpected pass'),
+            onChallenge: () => fail('unexpected challenge'),
+          ),
+        ),
+      ),
+    );
+    await render(deal);
+    await tester.tap(find.byKey(const ValueKey('lower_ace')));
+    await tester.pump();
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('declarationRanks')),
+        matching: find.text('A'),
+      ),
+    );
+    await tester.pump();
+    final press = tester
+        .widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Play 1'))
+        .onPressed!;
+    press();
+    press();
+    expect(sends, 1);
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    pending.value = null;
+    await tester.pump();
+    expect(find.text('Play 1'), findsOneWidget);
+    await tester.tap(find.text('Play 1'));
+    expect(sends, 2);
+    final accepted = BluffEngine.apply(deal, pending.value!).state;
+    pending.value = null;
+    await render(accepted);
+    await tester.pumpAndSettle();
+    expect(find.text('Play 1'), findsNothing);
+    expect(find.byKey(const ValueKey('lower_ace')), findsNothing);
+  });
+
+  testWidgets('pending pass and challenge lock all actions until resolved', (
+    tester,
+  ) async {
+    final pending = ValueNotifier<BluffAction?>(null);
+    addTearDown(pending.dispose);
+    final state = BluffEngine.apply(
+      _sampleState(),
+      const PlayCardsAction(
+        playerId: 'A',
+        cardIds: ['a2'],
+        declaredRank: Rank.ace,
+      ),
+    ).state;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HandView(
+            playerView: state.viewFor('B'),
+            pendingMove: pending,
+            onPlay: (_, _) => fail('unexpected play'),
+            onPass: () => pending.value = const PassAction(playerId: 'B'),
+            onChallenge: () =>
+                pending.value = const ChallengeAction(playerId: 'B'),
+          ),
+        ),
+      ),
+    );
+    for (final label in ['Pass', 'Challenge']) {
+      await tester.tap(find.text(label));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(
+        tester
+            .widgetList<OutlinedButton>(find.byType(OutlinedButton))
+            .every((button) => button.onPressed == null),
+        isTrue,
+      );
+      pending.value = null;
+      await tester.pump();
+      expect(find.text(label), findsOneWidget);
+    }
+  });
+
   testWidgets('phone hand scrolls independently of all three actions', (
     tester,
   ) async {
@@ -992,10 +1093,7 @@ void main() {
     expect(find.text('Pile: 0'), findsOneWidget);
 
     final handle = find.text('Expand / Drag Table');
-    final drag = await tester.startGesture(
-      tester.getCenter(handle),
-      pointer: 7,
-    );
+    final drag = await tester.startGesture(tester.getCenter(handle));
     await drag.moveBy(const Offset(0, 36));
     await tester.pump();
     await tester.tap(find.byTooltip('Hide hand'));

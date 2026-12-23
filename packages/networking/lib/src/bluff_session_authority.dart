@@ -487,13 +487,7 @@ class BluffSessionAuthority {
       ..add('Game started — any player may lead');
 
     _broadcastLobby();
-    for (final record in _players.values) {
-      final t = record.transport;
-      if (record.connected && t != null) {
-        _sendStartTo(t);
-        _sendStateToRecord(record);
-      }
-    }
+    _broadcastState(starting: true);
   }
 
   void _handleAction(
@@ -646,43 +640,44 @@ class BluffSessionAuthority {
     );
   }
 
-  void _broadcastState() {
-    for (final record in _players.values) {
-      if (record.connected && record.transport != null) {
-        _sendStateToRecord(record);
-      }
-    }
-  }
+  void _broadcastState({bool starting = false}) =>
+      _sendState(_players.values, starting: starting);
 
-  void _sendStateToRecord(_SessionPlayerRecord record) {
+  void _sendStateToRecord(_SessionPlayerRecord record) => _sendState([record]);
+
+  void _sendState(Iterable<_SessionPlayerRecord> recipients,
+      {bool starting = false}) {
     final state = _gameState;
-    final transport = record.transport;
-    if (state == null || transport == null) return;
-
-    final isPlaying = state.hands.containsKey(record.playerId) &&
-        (record.playerId != hostPlayerId || _config.hostPlays);
-
-    final duration = _matchClock.elapsedMilliseconds;
-    final publicJson = state.publicView(durationMs: duration).toJson();
-    final privateJson = isPlaying
-        ? state.viewFor(record.playerId, durationMs: duration).toJson()
-        : null;
-
-    _sendTo(
-      transport,
-      ProtocolEnvelope(
-        type: 'state_update',
-        seq: ++_serverSeq,
-        sessionId: sessionId,
-        playerId: record.playerId,
-        payload: <String, dynamic>{
-          'version': _stateVersion,
-          'publicView': publicJson,
-          'privateView': privateJson,
-          'gameLog': List<String>.unmodifiable(_gameLog),
-        },
-      ),
-    );
+    if (state == null) return;
+    final batch =
+        state.projectViews(durationMs: _matchClock.elapsedMilliseconds);
+    final publicJson = batch.table.toJson();
+    final log = List<String>.unmodifiable(_gameLog);
+    for (final record in recipients) {
+      final transport = record.transport;
+      if (!record.connected || transport == null) continue;
+      if (starting) _sendStartTo(transport);
+      final id = record.playerId;
+      final playing = state.hands.containsKey(id) &&
+          (id != hostPlayerId || _config.hostPlays);
+      _sendTo(
+        transport,
+        ProtocolEnvelope(
+          type: 'state_update',
+          seq: ++_serverSeq,
+          sessionId: sessionId,
+          playerId: id,
+          payload: <String, dynamic>{
+            'version': _stateVersion,
+            'publicView': publicJson,
+            'privateView': playing
+                ? batch.viewFor(id).toJson(publicJson: publicJson)
+                : null,
+            'gameLog': log,
+          },
+        ),
+      );
+    }
   }
 
   void _sendError(

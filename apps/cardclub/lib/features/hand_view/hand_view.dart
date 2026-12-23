@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/hand_view/curved_hand_surface.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
+import 'package:flutter/foundation.dart';
+import 'package:game_engine/game_engine.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
@@ -17,6 +19,8 @@ class HandView extends StatefulWidget {
     required this.onPlay,
     required this.onPass,
     required this.onChallenge,
+    this.pendingMove,
+    this.connected = true,
     this.playerNames = const <String, String>{},
   });
 
@@ -32,6 +36,9 @@ class HandView extends StatefulWidget {
   /// Called when the player taps Challenge.
   final VoidCallback onChallenge;
 
+  final ValueListenable<BluffAction?>? pendingMove;
+  final bool connected;
+
   /// Optional display-name lookup keyed by player ID.
   final Map<String, String> playerNames;
 
@@ -45,6 +52,7 @@ class _HandViewState extends State<HandView> {
   int _sortRequest = 0;
   int _deal = 0;
   Rank? _selectedEmptyPileRank;
+  bool get _blocked => !widget.connected || widget.pendingMove?.value != null;
 
   @override
   void didUpdateWidget(covariant HandView oldWidget) {
@@ -148,12 +156,24 @@ class _HandViewState extends State<HandView> {
                 ),
               ),
             ),
-            _buildActionButtons(
-              canPass: canPass,
-              canPlay: canPlay,
-              canChallenge: canChallenge,
-              effectiveRank: effectiveRank,
-            ),
+            if (widget.pendingMove case final moves?)
+              ValueListenableBuilder<BluffAction?>(
+                valueListenable: moves,
+                builder: (_, pending, _) => _buildActionButtons(
+                  canPass: canPass && !_blocked,
+                  canPlay: canPlay && !_blocked,
+                  canChallenge: canChallenge && !_blocked,
+                  effectiveRank: effectiveRank,
+                  pending: pending,
+                ),
+              )
+            else
+              _buildActionButtons(
+                canPass: canPass,
+                canPlay: canPlay,
+                canChallenge: canChallenge,
+                effectiveRank: effectiveRank,
+              ),
           ],
         ),
       ),
@@ -276,6 +296,7 @@ class _HandViewState extends State<HandView> {
       hand: hand,
       selectedCardIds: _selectedCardIds,
       onSelectionChanged: (nextSelected) {
+        if (_blocked) return;
         setState(() {
           _selectedCardIds
             ..clear()
@@ -306,7 +327,11 @@ class _HandViewState extends State<HandView> {
                 final isSelected = rank == _selectedEmptyPileRank;
 
                 return GestureDetector(
-                  onTap: () => setState(() => _selectedEmptyPileRank = rank),
+                  onTap: () {
+                    if (!_blocked) {
+                      setState(() => _selectedEmptyPileRank = rank);
+                    }
+                  },
                   child: Container(
                     width: 44,
                     height: 44,
@@ -384,6 +409,7 @@ class _HandViewState extends State<HandView> {
   }
 
   Widget _buildActionButtons({
+    BluffAction? pending,
     required bool canPass,
     required bool canPlay,
     required bool canChallenge,
@@ -393,7 +419,11 @@ class _HandViewState extends State<HandView> {
       children: <Widget>[
         Expanded(
           child: OutlinedButton(
-            onPressed: canPass ? widget.onPass : null,
+            onPressed: canPass
+                ? () {
+                    if (!_blocked) widget.onPass();
+                  }
+                : null,
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
               disabledForegroundColor: Colors.white24,
@@ -402,7 +432,7 @@ class _HandViewState extends State<HandView> {
               ),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
-            child: const Text('Pass'),
+            child: pending is PassAction ? _sending : const Text('Pass'),
           ),
         ),
         const SizedBox(width: 8),
@@ -410,9 +440,13 @@ class _HandViewState extends State<HandView> {
           child: ElevatedButton(
             onPressed: canPlay
                 ? () {
+                    if (_blocked) return;
                     final ids = _selectedCardIds.toList(growable: false);
-                    _selectedCardIds.clear();
-                    _selectedEmptyPileRank = null;
+                    // Multiplayer removes accepted cards in didUpdateWidget.
+                    if (widget.pendingMove == null) {
+                      _selectedCardIds.clear();
+                      _selectedEmptyPileRank = null;
+                    }
                     widget.onPlay(ids, effectiveRank);
                   }
                 : null,
@@ -423,18 +457,24 @@ class _HandViewState extends State<HandView> {
               disabledForegroundColor: Colors.white24,
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
-            child: Text(
-              _selectedCardIds.isEmpty
-                  ? 'Play'
-                  : 'Play ${_selectedCardIds.length}',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
+            child: pending is PlayCardsAction
+                ? _sending
+                : Text(
+                    _selectedCardIds.isEmpty
+                        ? 'Play'
+                        : 'Play ${_selectedCardIds.length}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
           ),
         ),
         const SizedBox(width: 8),
         Expanded(
           child: OutlinedButton(
-            onPressed: canChallenge ? widget.onChallenge : null,
+            onPressed: canChallenge
+                ? () {
+                    if (!_blocked) widget.onChallenge();
+                  }
+                : null,
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
               disabledForegroundColor: Colors.white24,
@@ -443,10 +483,21 @@ class _HandViewState extends State<HandView> {
               ),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
-            child: const Text('Challenge'),
+            child: pending is ChallengeAction
+                ? _sending
+                : const Text('Challenge'),
           ),
         ),
       ],
     );
   }
+
+  static const _sending = SizedBox.square(
+    dimension: 16,
+    child: CircularProgressIndicator(
+      semanticsLabel: 'Waiting for host',
+      color: kCardClubGreen,
+      strokeWidth: 2,
+    ),
+  );
 }
