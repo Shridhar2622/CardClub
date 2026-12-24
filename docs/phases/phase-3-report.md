@@ -362,3 +362,11 @@ The latest play replaces the compact avatar or the full seat’s miniature fan. 
 On a phone, compare the two counts after a play, pass and challenge. Check the pile clears and the badge disappears.
 
 Flutter and Dart analysis passed after the test formatting fix.
+
+## Step L.6 — Home and multiplayer lobbies
+
+Home groups Host and Join above solo play. The editable profile and first-visit prompt remain. Room screens share a scrolling layout with fixed actions. Host and waiting screens share a roster with host and self labels, connection status and full names on long press. The host close icon replaces the duplicate Cancel button. Join keeps four-digit text input, QR scanning and collapsed Advanced controls. No changes to transport, configuration or game rules.
+
+Manual checks pending on two phones. Verify QR scanning and code entry on a shared hotspot, rename a player, reconnect, then configure and start a game. Live connections and device installation were excluded from this step.
+
+62 focused Flutter tests and 43 core tests passed. Both analyzers passed. Local fixtures covered a short home screen, 18 players, disconnection, leading zeros and keyboard insets.

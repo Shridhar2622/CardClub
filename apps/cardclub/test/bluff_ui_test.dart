@@ -77,7 +77,103 @@ class _StartRace extends SessionController {
   }
 }
 
+class _RoomFixture extends SessionController {
+  _RoomFixture(this.host);
+  final bool host;
+  @override
+  Future<void> startHosting({String hostName = 'Host'}) async {}
+  @override
+  Future<void> refreshHostIps() async {}
+  @override
+  SessionUiState build() => SessionUiState(
+    isHost: host,
+    snapshot: BluffClientSnapshot(
+      connected: host,
+      sessionId: 'room',
+      playerId: host ? '0' : '1',
+      reconnectToken: 'token',
+      lobby: LobbySnapshot(
+        version: 1,
+        sessionId: 'room',
+        joinCode: '0031',
+        hostPlayerId: '0',
+        gameStarted: false,
+        players: List.generate(
+          18,
+          (i) => LobbyPlayer(
+            playerId: '$i',
+            name: i == 0
+                ? 'A very long host name for a narrow screen'
+                : 'Guest $i',
+            isHost: i == 0,
+            connected: i != 1,
+          ),
+        ),
+      ),
+      config: null,
+      gameStarted: false,
+      publicView: null,
+      privateView: null,
+      gameLog: const [],
+    ),
+  );
+}
+
 void main() {
+  for (final host in [true, false]) {
+    testWidgets(
+      'narrow lobby keeps actions visible with long roster host=$host',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 520);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sessionControllerProvider.overrideWith(() => _RoomFixture(host)),
+            ],
+            child: MaterialApp(
+              home: host ? const HostLobbyScreen() : const WaitingLobbyScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        final action = find.text(host ? 'Configure Game' : 'Reconnect to Host');
+        expect(find.text('0031'), findsOneWidget);
+        expect(find.text('Connected Players (17)'), findsOneWidget);
+        if (!host) {
+          expect(find.text('Disconnected'), findsOneWidget);
+        }
+        expect(action.hitTestable(), findsOneWidget);
+        final position = tester.getCenter(action);
+        await tester.drag(find.byType(ListView), const Offset(0, -750));
+        await tester.pumpAndSettle();
+        expect(find.text('Guest 17').hitTestable(), findsOneWidget);
+        expect(tester.getCenter(action), position);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+  testWidgets('room code preserves leading zeros with keyboard open', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 600);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: JoinGameScreen())),
+    );
+    final field = find.byType(TextField);
+    await tester.enterText(field, '00 31');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, '0031');
+    expect(find.text('Join Room').hitTestable(), findsOneWidget);
+    expect(tester.getBottomRight(find.text('Join Room')).dy, lessThan(320));
+  });
   testWidgets('opening bluff can declare an absent rank on a narrow phone', (
     tester,
   ) async {

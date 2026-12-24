@@ -208,3 +208,12 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Use a faint empty slot, one face-down card for a single play and staggered edges for larger piles. Bound the visible layers and preserve the exact count, existing card back and landing animation.
 - [x] Keep Pass, Play and Challenge fixed in their current order. Give enabled Play a solid green fill, Challenge a gold outline and Pass a neutral outline. Preserve disabled and pending states, tap areas and accessible labels.
 - [x] Verify narrow layouts, long names, last-play persistence, pile transitions and pending actions locally. Leave rules, networking and phone testing unchanged.
+
+## Step L.6 — Home and multiplayer lobbies (complete)
+
+- [x] Home — keep the editable saved name and first-visit prompt. Group Host Game and Join Game together, with Play with Bots directly below. Keep all three one tap away.
+- [x] Host — group the four-digit code, high-contrast QR and shared Wi-Fi or hotspot hint. Keep Configure Game reachable as the roster grows. Preserve the offline warning and Advanced controls.
+- [x] Join — offer one numeric field that accepts pasted codes and preserves leading zeros, alongside Scan QR. Keep Join Room reachable above the keyboard. Show a short recovery suggestion on failure. Keep IP and port inside Advanced.
+- [x] Waiting room — share roster styling with the host screen. Keep names, host identity, connected count, waiting status, reconnect and leave actions clear.
+- [x] Reuse the dark palette, green actions and consistent spacing. Preserve navigation, name persistence, hosting, discovery, QR payloads and reconnection. Leave game configuration and gameplay untouched.
+- [x] Run local layout and state checks with a narrow viewport, open keyboard, long names, large rosters and disconnected states. Leave live connection and device testing to the user.

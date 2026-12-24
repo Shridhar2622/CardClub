@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:networking/networking.dart';
 import 'package:cardclub/features/lobby/display_name.dart';
+import 'package:cardclub/features/lobby/room_layout.dart';
 
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
@@ -99,12 +100,14 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
     } on Object {
       if (!mounted || _leaving) return;
       setState(() {
-        _validationError = 'That QR code is not a valid CardClub session. Ask the host to show the room QR again or enter the code manually.';
+        _validationError =
+            'Invalid QR. Scan the current host QR or enter the room code.';
       });
     }
   }
 
   Future<void> _joinManually() async {
+    FocusScope.of(context).unfocus();
     final code = _codeController.text.trim();
     if (!RegExp(r'^\d{4}$').hasMatch(code)) {
       setState(() => _validationError = 'Enter the 4-digit Room Code.');
@@ -253,61 +256,78 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
+      body: RoomBody(
+        action: ElevatedButton(
+          onPressed: session.isBusy ? null : () => _joinOnce(_joinManually),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: kCardClubGreen,
+            foregroundColor: Colors.black,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+          ),
+          child: session.isBusy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: kCardClubGreen,
+                  ),
+                )
+              : const Text(
+                  'Join Room',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+        ),
+        children: [
           ValueListenableBuilder<String>(
             valueListenable: displayName,
             builder: (_, name, _) => ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.person_outline, color: kCardClubGreen),
-              title: Text(name.isEmpty ? 'Set your name' : name),
+              subtitle: const Text(
+                'Display name',
+                style: TextStyle(color: Colors.white60),
+              ),
+              title: Text(
+                name.isEmpty ? 'Set your name' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               trailing: const NameButton(inRoom: false),
             ),
           ),
           const SizedBox(height: 12),
-          ElevatedButton.icon(
-            onPressed: session.isBusy ? null : () => _joinOnce(_scanQr),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: kCardClubGreen,
-              foregroundColor: Colors.black,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-            ),
-            icon: const Icon(Icons.qr_code_scanner),
-            label: const Text(
-              'Scan Host QR Code',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-            ),
-          ),
-          const SizedBox(height: 20),
-          const Row(
-            children: <Widget>[
-              Expanded(child: Divider(color: Color(0xFF262626))),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  'OR ENTER ROOM CODE',
-                  style: TextStyle(color: Colors.white38, fontSize: 11),
-                ),
-              ),
-              Expanded(child: Divider(color: Color(0xFF262626))),
-            ],
-          ),
-          const SizedBox(height: 16),
           TextField(
             controller: _codeController,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             onChanged: (_) {
               _qrSession = null;
+              if (_validationError != null) {
+                setState(() => _validationError = null);
+              }
             },
             onSubmitted: (_) => _joinOnce(_joinManually),
             enabled: !session.isBusy,
             keyboardType: TextInputType.number,
             maxLength: 4,
-            style: const TextStyle(color: Colors.white),
+            textAlign: TextAlign.center,
+            textInputAction: TextInputAction.done,
+            scrollPadding: const EdgeInsets.only(bottom: 64),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 30,
+              letterSpacing: 10,
+              fontWeight: FontWeight.w700,
+            ),
             decoration: const InputDecoration(
               labelText: '4-Digit Room Code',
-              labelStyle: TextStyle(color: Colors.white60),
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+              filled: true,
+              fillColor: Color(0xff091a13),
+              labelStyle: TextStyle(
+                color: Colors.white70,
+                fontSize: 16,
+                letterSpacing: 0,
+              ),
               counterText: '',
               enabledBorder: OutlineInputBorder(
                 borderSide: BorderSide(color: Color(0xFF333333)),
@@ -333,32 +353,21 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          OutlinedButton(
-            onPressed: session.isBusy ? null : () => _joinOnce(_joinManually),
+          const Text(
+            'Use the same Wi-Fi or hotspot as the host.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white60, fontSize: 13),
+          ),
+          const SizedBox(height: 20),
+          OutlinedButton.icon(
+            onPressed: session.isBusy ? null : () => _joinOnce(_scanQr),
             style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              side: const BorderSide(color: Color(0xFF444444)),
+              foregroundColor: kCardClubGreen,
+              side: const BorderSide(color: Color(0xff26543b)),
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            child: session.isBusy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: kCardClubGreen,
-                    ),
-                  )
-                : const Text(
-                    'Join Room',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Connect to the same Wi-Fi or hotspot as the host.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white60),
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Scan Host QR Code'),
           ),
           ExpansionTile(
             title: const Text(

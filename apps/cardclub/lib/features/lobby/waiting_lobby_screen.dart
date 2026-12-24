@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cardclub/features/lobby/display_name.dart';
+import 'package:cardclub/features/lobby/room_layout.dart';
 
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/bluff_game_screen.dart';
@@ -79,18 +80,54 @@ class _WaitingLobbyScreenState extends ConsumerState<WaitingLobbyScreen> {
             ? const Center(
                 child: CircularProgressIndicator(color: kCardClubGreen),
               )
-            : ListView(
-                padding: const EdgeInsets.all(16),
-                children: <Widget>[
+            : RoomBody(
+                action: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!isConnected) ...<Widget>[
+                      ElevatedButton(
+                        onPressed: session.isBusy
+                            ? null
+                            : () => ref
+                                  .read(sessionControllerProvider.notifier)
+                                  .reconnect(),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: kCardClubGreen,
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        child: const Text(
+                          'Reconnect to Host',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    OutlinedButton(
+                      onPressed: _leaveLobby,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white70,
+                        side: const BorderSide(color: Color(0xFF333333)),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      child: const Text('Leave Lobby'),
+                    ),
+                  ],
+                ),
+                children: [
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF101010),
+                      color: const Color(0xFF091A13),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF262626)),
+                      border: Border.all(color: const Color(0xFF193C2C)),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: <Widget>[
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -144,104 +181,16 @@ class _WaitingLobbyScreenState extends ConsumerState<WaitingLobbyScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF101010),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF262626)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'Players (${lobby.players.where((p) => p.connected).length})',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        ...lobby.players.map(
-                          (p) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: <Widget>[
-                                Icon(
-                                  Icons.circle,
-                                  size: 10,
-                                  color: p.connected
-                                      ? kCardClubGreen
-                                      : Colors.red,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    p.playerId == myId
-                                        ? '${p.name} (You)'
-                                        : p.isHost
-                                        ? '${p.name} (Host)'
-                                        : p.name,
-                                    style: TextStyle(
-                                      color: p.connected
-                                          ? Colors.white
-                                          : Colors.white54,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  if (!isConnected) ...<Widget>[
-                    ElevatedButton(
-                      onPressed: session.isBusy
-                          ? null
-                          : () => ref
-                                .read(sessionControllerProvider.notifier)
-                                .reconnect(),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: kCardClubGreen,
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                      child: const Text(
-                        'Reconnect to Host',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                  if (isConnected)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: Text(
+                        'Waiting for the host to start',
+                        style: TextStyle(color: Colors.white70),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                  ] else
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0A2414),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: kCardClubGreen.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      child: const Text(
-                        'Waiting for host to configure and start the game...',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: kCardClubGreen, fontSize: 13),
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-                  OutlinedButton(
-                    onPressed: _leaveLobby,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white70,
-                      side: const BorderSide(color: Color(0xFF333333)),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: const Text('Leave Lobby'),
-                  ),
+                  const SizedBox(height: 24),
+                  RoomRoster(players: lobby.players, myId: myId),
                 ],
               ),
       ),

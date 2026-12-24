@@ -138,103 +138,128 @@ class _HomeState extends State<CardClubHomeScreen> {
       ),
       body: SafeArea(
         child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                const Icon(Icons.style, color: Colors.white, size: 54),
-                const SizedBox(height: 14),
-                const Text(
-                  'CardClub',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 30,
-                    fontWeight: FontWeight.w800,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const Icon(
+                    Icons.style_rounded,
+                    color: kCardClubGreen,
+                    size: 48,
                   ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Play card games offline with friends.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white60, fontSize: 14),
-                ),
-                ValueListenableBuilder<String>(
-                  valueListenable: displayName,
-                  builder: (context, name, _) => TextButton.icon(
-                    onPressed: () => editName(context),
-                    icon: const Icon(Icons.edit_outlined, size: 15),
-                    label: Text(name, overflow: TextOverflow.ellipsis),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    unawaited(
-                      Navigator.of(context).push(
-                        BluffRoute(
-                          builder: (_) =>
-                              HostLobbyScreen(hostName: displayName.value),
-                        ),
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kCardClubGreen,
-                    foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                  ),
-                  icon: const Icon(Icons.wifi_tethering),
-                  label: const Text(
-                    'Host Game',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    unawaited(
-                      Navigator.of(context).push(
-                        BluffRoute(builder: (_) => const JoinGameScreen()),
-                      ),
-                    );
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Color(0xFF444444)),
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                  ),
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text(
-                    'Join Game',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () {
-                    unawaited(
-                      Navigator.of(context).push(
-                        BluffRoute(builder: (_) => const BotSetupScreen()),
-                      ),
-                    );
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: kCardClubGreen,
-                    side: BorderSide(
-                      color: kCardClubGreen.withValues(alpha: 0.5),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'CardClub',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1,
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 15),
                   ),
-                  icon: const Icon(Icons.smart_toy_outlined),
-                  label: const Text(
-                    'Play with Bots',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                  const SizedBox(height: 4),
+                  ValueListenableBuilder<String>(
+                    valueListenable: displayName,
+                    builder: (context, name, _) => TextButton.icon(
+                      onPressed: () => editName(context),
+                      icon: const Icon(Icons.edit_outlined, size: 15),
+                      label: Text(name, overflow: TextOverflow.ellipsis),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Play together',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Same Wi-Fi or hotspot · No internet needed',
+                    style: TextStyle(color: Colors.white60, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      unawaited(
+                        Navigator.of(context).push(
+                          BluffRoute(
+                            builder: (_) =>
+                                HostLobbyScreen(hostName: displayName.value),
+                          ),
+                        ),
+                      );
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kCardClubGreen,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                    ),
+                    icon: const Icon(Icons.wifi_tethering),
+                    label: const Text(
+                      'Host Game',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      unawaited(
+                        Navigator.of(context).push(
+                          BluffRoute(builder: (_) => const JoinGameScreen()),
+                        ),
+                      );
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFF444444)),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                    ),
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text(
+                      'Join Game',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Divider(color: Color(0xff252525)),
+                  const SizedBox(height: 16),
+                  TextButton.icon(
+                    onPressed: () {
+                      unawaited(
+                        Navigator.of(context).push(
+                          BluffRoute(builder: (_) => const BotSetupScreen()),
+                        ),
+                      );
+                    },
+                    style: TextButton.styleFrom(
+                      foregroundColor: kCardClubGreen,
+                      backgroundColor: const Color(0xff0a2015),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                    ),
+                    icon: const Icon(Icons.smart_toy_outlined),
+                    label: const Text(
+                      'Play with Bots',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cardclub/features/lobby/display_name.dart';
+import 'package:cardclub/features/lobby/room_layout.dart';
 
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
@@ -113,6 +114,7 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
           foregroundColor: Colors.white,
           title: const Text('Host Lobby'),
           leading: IconButton(
+            tooltip: 'Cancel hosting',
             icon: const Icon(Icons.close),
             onPressed: _cancelHosting,
           ),
@@ -171,13 +173,6 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                   );
                 },
               ),
-            TextButton(
-              onPressed: _cancelHosting,
-              child: const Text(
-                'Cancel',
-                style: TextStyle(color: Colors.white60),
-              ),
-            ),
           ],
         ),
         body: session.isBusy || lobby == null
@@ -193,15 +188,26 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                       )
                     : const CircularProgressIndicator(color: kCardClubGreen),
               )
-            : ListView(
-                padding: const EdgeInsets.all(16),
+            : RoomBody(
+                action: ElevatedButton(
+                  onPressed: _openConfig,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kCardClubGreen,
+                    foregroundColor: Colors.black,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  child: const Text(
+                    'Configure Game',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                  ),
+                ),
                 children: <Widget>[
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.fromLTRB(14, 16, 14, 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF101010),
+                      color: const Color(0xFF091A13),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFF262626)),
+                      border: Border.all(color: const Color(0xFF193C2C)),
                     ),
                     child: Column(
                       children: <Widget>[
@@ -218,7 +224,7 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                           lobby.joinCode,
                           style: const TextStyle(
                             color: kCardClubGreen,
-                            fontSize: 32,
+                            fontSize: 36,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 6,
                           ),
@@ -251,6 +257,7 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                           Material(
                             color: Colors.transparent,
                             child: ExpansionTile(
+                              dense: true,
                               title: const Text(
                                 'Advanced',
                                 style: TextStyle(
@@ -281,75 +288,8 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF101010),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF262626)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'Connected Players (${lobby.players.where((p) => p.connected).length})',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        ...lobby.players.map(
-                          (p) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: <Widget>[
-                                Icon(
-                                  Icons.circle,
-                                  size: 10,
-                                  color: p.connected
-                                      ? kCardClubGreen
-                                      : Colors.red,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    p.connected
-                                        ? (p.isHost
-                                              ? '${p.name} (Host)'
-                                              : p.name)
-                                        : '${p.name} (Disconnected)',
-                                    style: TextStyle(
-                                      color: p.connected
-                                          ? Colors.white
-                                          : Colors.white54,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  ElevatedButton(
-                    onPressed: _openConfig,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kCardClubGreen,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: const Text(
-                      'Configure Game',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
+                  const SizedBox(height: 20),
+                  RoomRoster(players: lobby.players),
                 ],
               ),
       ),
