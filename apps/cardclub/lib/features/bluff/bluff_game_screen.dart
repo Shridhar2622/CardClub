@@ -645,6 +645,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
                 gameLog: gameLog,
                 playerNames: playerNames,
                 compact: false,
+                showTurn: _hidden,
               ),
             ),
           GestureDetector(
@@ -682,6 +683,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
       gameLog: gameLog,
       playerNames: playerNames,
       compact: compact,
+      showTurn: _hidden,
     );
     final small = table(true);
     final large = table(false);
@@ -764,52 +766,63 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
 
   Widget _buildMode1Handle(double totalHeight, BluffPublicView publicView) {
     final declared = publicView.declaredRank;
-    final compactSummary = _mode1TableCollapsed
-        ? 'Pile: ${publicView.pileCount} • ${declared == null ? "No Rank" : "Declared: ${rankShortLabel(declared)}"}'
-        : (_tableFraction.value >= 0.5
-              ? 'Collapse Table'
-              : 'Expand / Drag Table');
-
-    return GestureDetector(
-      onVerticalDragUpdate: (details) {
-        if (totalHeight <= 0) return;
-        if (_mode1TableCollapsed) setState(() => _mode1TableCollapsed = false);
-        _tableFraction.value =
-            (_tableFraction.value + details.delta.dy / totalHeight).clamp(
-              0.22,
-              0.65,
-            );
-      },
-      onTap: () {
-        setState(() {
-          _mode1TableCollapsed = !_mode1TableCollapsed;
-        });
-      },
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: const BoxDecoration(
-          color: Color(0xFF0E0E0E),
-          border: Border.symmetric(
-            horizontal: BorderSide(color: Color(0xFF262626)),
+    final summary =
+        'Pile: ${publicView.pileCount} • ${declared == null ? "No Rank" : "Declared: ${rankShortLabel(declared)}"}';
+    return Semantics(
+      key: const ValueKey('tableGrip'),
+      button: true,
+      label: _mode1TableCollapsed ? 'Expand table' : 'Collapse table',
+      hint: 'Drag vertically to resize',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: (details) {
+          if (totalHeight <= 0) return;
+          if (_mode1TableCollapsed) {
+            setState(() => _mode1TableCollapsed = false);
+          }
+          _tableFraction.value =
+              (_tableFraction.value + details.delta.dy / totalHeight).clamp(
+                0.22,
+                0.65,
+              );
+        },
+        onTap: () {
+          setState(() {
+            _mode1TableCollapsed = !_mode1TableCollapsed;
+          });
+        },
+        child: SizedBox(
+          width: double.infinity,
+          height: 32,
+          child: Center(
+            child: _mode1TableCollapsed
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.keyboard_arrow_down,
+                        color: Colors.white54,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        summary,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  )
+                : Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white38,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
           ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Icon(
-              _mode1TableCollapsed
-                  ? Icons.keyboard_arrow_down
-                  : Icons.drag_handle,
-              color: Colors.white54,
-              size: 16,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              compactSummary,
-              style: const TextStyle(color: Colors.white70, fontSize: 11),
-            ),
-          ],
         ),
       ),
     );

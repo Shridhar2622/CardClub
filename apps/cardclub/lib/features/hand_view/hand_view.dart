@@ -140,11 +140,10 @@ class _HandViewState extends State<HandView> {
                       const SizedBox(height: 8),
                       _buildPrivateChallengeReveal(pv.lastChallengeReveal!),
                     ],
-                    const SizedBox(height: 2),
                     _buildHandCards(pv.hand),
                     if (!isActivePile) ...[
                       _buildDeclarationPicker(pv.hand),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 4),
                     ],
                   ],
                 ),

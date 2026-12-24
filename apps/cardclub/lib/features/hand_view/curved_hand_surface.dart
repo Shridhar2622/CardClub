@@ -329,7 +329,8 @@ class CurvedHandSurface extends StatefulWidget {
 class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     with TickerProviderStateMixin {
   static const int _maxSimultaneousFlights = 12;
-  static const double _emptyUpperHeight = 24;
+  bool _hasArranged = false;
+  double get _emptyUpperHeight => _hasArranged ? 0 : 20;
   late final _collection = CollectionMotion(vsync: this)..addListener(_rotate);
   List<PlayingCard> _incoming = const [];
   final _unseen = <String>{};
@@ -428,6 +429,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       final all = _lowerGroups(const {}).map(_slotId).toList();
       final visible = before.toSet();
       var i = 0;
+      _hasArranged = true;
       _orders[widget.grouped] = [
         for (final id in all) visible.contains(id) ? after[i++] : id,
       ];
@@ -469,6 +471,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     _upperCache = null;
     if (widget.playerView?.playerId != oldWidget.playerView?.playerId) {
       _orders.clear();
+      _hasArranged = false;
       _stopDrag();
     }
     final sorting = widget.sortRequest != oldWidget.sortRequest;
@@ -911,94 +914,103 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
             clipBehavior: Clip.none,
             children: <Widget>[
               // Upper selected fan
-              Positioned(
-                left: 0,
-                right: 0,
-                top: upperZoneTop,
-                height: upperZoneHeight,
-                child: selectedCards.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Tap to select · Hold and drag to arrange',
-                          style: TextStyle(
-                            color: Color(0xFFA1A1AA),
-                            fontSize: 12,
+              if (selectedCards.isNotEmpty || !_hasArranged)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: upperZoneTop,
+                  height: upperZoneHeight,
+                  child: selectedCards.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'Tap to select · Hold and drag to arrange',
+                            style: TextStyle(
+                              color: Color(0xFFA1A1AA),
+                              fontSize: 12,
+                            ),
                           ),
-                        ),
-                      )
-                    : SingleChildScrollView(
-                        controller: _upperScrollController,
-                        physics: _FanPhysics(upperLayout.step),
-                        scrollDirection: Axis.horizontal,
-                        clipBehavior: Clip.hardEdge,
-                        child: SizedBox(
-                          width: upperLayout.contentWidth,
-                          height: upperZoneHeight,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: upperLayout.slots
-                                .where(
-                                  (slot) => visible(
-                                    upperLayout,
-                                    slot.index,
-                                    upperCardWidth,
-                                  ),
-                                )
-                                .map<Widget>((slot) {
-                                  final i = slot.index;
-                                  final card = selectedCards[i];
-                                  final inFlight =
-                                      _flights[card.cardId]?.toSelected ??
-                                      false;
-                                  return AnimatedPositioned(
-                                    key: ValueKey<String>(
-                                      'upper_${card.cardId}',
+                        )
+                      : SingleChildScrollView(
+                          controller: _upperScrollController,
+                          physics: _FanPhysics(upperLayout.step),
+                          scrollDirection: Axis.horizontal,
+                          clipBehavior: Clip.hardEdge,
+                          child: SizedBox(
+                            width: upperLayout.contentWidth,
+                            height: upperZoneHeight,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: upperLayout.slots
+                                  .where(
+                                    (slot) => visible(
+                                      upperLayout,
+                                      slot.index,
+                                      upperCardWidth,
                                     ),
-                                    duration: _motion(_upperScrollController),
-                                    curve: Curves.easeOutCubic,
-                                    left: slot.left,
-                                    top: slot.top,
-                                    child: AnimatedRotation(
+                                  )
+                                  .map<Widget>((slot) {
+                                    final i = slot.index;
+                                    final card = selectedCards[i];
+                                    final inFlight =
+                                        _flights[card.cardId]?.toSelected ??
+                                        false;
+                                    return AnimatedPositioned(
+                                      key: ValueKey<String>(
+                                        'upper_${card.cardId}',
+                                      ),
                                       duration: _motion(_upperScrollController),
                                       curve: Curves.easeOutCubic,
-                                      turns: slot.angle / (2 * math.pi),
-                                      child: Transform.scale(
-                                        scale: slot.scale,
-                                        child: Opacity(
-                                          opacity: inFlight ? 0.0 : 1.0,
-                                          child: PlayingCardWidget(
-                                            card: card,
-                                            width: upperCardWidth,
-                                            isSelected: true,
-                                            liftOnSelect: false,
-                                            minimalHighlight: true,
-                                            onTap: () => _handleTapSelectedCard(
+                                      left: slot.left,
+                                      top: slot.top,
+                                      child: AnimatedRotation(
+                                        duration: _motion(
+                                          _upperScrollController,
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        turns: slot.angle / (2 * math.pi),
+                                        child: Transform.scale(
+                                          scale: slot.scale,
+                                          child: Opacity(
+                                            opacity: inFlight ? 0.0 : 1.0,
+                                            child: PlayingCardWidget(
                                               card: card,
-                                              sourceSlot: slot,
-                                              viewportWidth: viewportWidth,
-                                              lowerCardWidth: lowerCardWidth,
-                                              lowerZoneTop:
-                                                  selectedCards.length == 1
-                                                  ? upperZoneTop +
-                                                        _emptyUpperHeight +
-                                                        2
-                                                  : lowerZoneTop,
-                                              upperZoneTop: upperZoneTop,
+                                              width: upperCardWidth,
+                                              isSelected: true,
+                                              liftOnSelect: false,
+                                              minimalHighlight: true,
+                                              onTap: () =>
+                                                  _handleTapSelectedCard(
+                                                    card: card,
+                                                    sourceSlot: slot,
+                                                    viewportWidth:
+                                                        viewportWidth,
+                                                    lowerCardWidth:
+                                                        lowerCardWidth,
+                                                    lowerZoneTop:
+                                                        selectedCards.length ==
+                                                            1
+                                                        ? upperZoneTop +
+                                                              _emptyUpperHeight +
+                                                              2
+                                                        : lowerZoneTop,
+                                                    upperZoneTop: upperZoneTop,
+                                                  ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  );
-                                })
-                                .toList(),
+                                    );
+                                  })
+                                  .toList(),
+                            ),
                           ),
                         ),
-                      ),
-              ),
+                ),
 
               // Lower rank-grouped fan + dedicated badge overlay pass
               Positioned(
+                // Keep the horizontal scroll position when the hint disappears.
+                key: const ValueKey('lowerFan'),
                 left: 0,
                 right: 0,
                 top: lowerZoneTop,

@@ -194,3 +194,10 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Show the latest claim near Challenge, for example “Alex claimed 3 Queens”. Keep it through passes and clear it with the pile. Explain the result and who collects how many cards without exposing private cards.
 - [x] Reuse existing space without extra panels or taps. Preserve the fan, gestures, privacy mode, turn rules and pending feedback. Check narrow layouts, long names, passes and challenge outcomes locally. Leave phone and connection testing to the user. Install the approved build afterward.
 - [x] Show all 13 opening ranks with private in-hand highlights and a distinct selected rank.
+
+## Step L.4 — Minimal gameplay layout (complete)
+
+- [x] In split view, show turn guidance once in the hand. Keep public turn cues on standalone tables and when the hand is hidden. Keep the latest play badge and challenge results visible.
+- [x] Replace the expanded table's text divider with a slim grip. Preserve the full touch area, accessible label, tap and drag behavior, and collapsed pile summary.
+- [x] Tighten spacing around the fan and picker. Show the arrangement hint until the first successful drag in a match. Preserve all 13 ranks, held dots, selection contrast and fixed action buttons.
+- [x] Check narrow screens, long names, privacy and table modes locally. Preserve gameplay and networking. Leave phone gameplay and connection testing to the user.

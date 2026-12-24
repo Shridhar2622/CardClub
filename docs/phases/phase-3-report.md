@@ -344,3 +344,11 @@ The approved addition lets players declare any of the 13 ranks on an empty pile.
 Both analyzers passed. 53 focused Flutter tests and 43 core tests passed, including a narrow-screen bluff with an absent rank and a pass preserving the claim. Installed and launched the arm64 profile build on realme RMX3761. Connection tests excluded by request.
 
 Manual check pending on two phones. Declare an absent rank, verify the other phone sees only the claim, pass, challenge and check the pile recipient.
+
+## Step L.4 — Minimal gameplay layout
+
+Split layouts show the turn in the visible hand. Hidden hands and standalone tables retain public guidance. The narrow split uses a slim grip with a full-width touch area and accessible label. The collapsed summary remains. Reduced fan and picker gaps and retired the hint after a successful reorder. No engine or protocol changes.
+
+An edge-drag regression exposed a scroll reset when the hint disappeared. A stable fan key fixed it. All 53 focused Flutter tests and 43 core tests passed. Flutter and Dart analysis passed. Connection and phone checks left to the user.
+
+Manual checks pending on a phone. Drag a card to the last slot, resize and collapse the table, hide the hand and verify turn guidance.

@@ -485,6 +485,7 @@ void main() {
         final four = slot('four', 'b2');
         final ace = slot('ace', 'a2');
         double x(Finder card) => tester.getCenter(card).dx;
+        expect(find.textContaining('Hold and drag'), findsOneWidget);
         final finger = await tester.startGesture(tester.getCenter(seven));
         await tester.pump(const Duration(milliseconds: 600));
         await tester.pump();
@@ -493,6 +494,7 @@ void main() {
         await finger.up();
         await tester.pumpAndSettle();
         expect(x(seven), lessThan(x(four)));
+        expect(find.textContaining('Hold and drag'), findsNothing);
         await toggle();
         state = BluffEngine.apply(
           state,
@@ -510,6 +512,7 @@ void main() {
         await render();
         await toggle();
         expect(x(seven), lessThan(x(four)));
+        expect(find.textContaining('Hold and drag'), findsNothing);
         expect(x(four), lessThan(x(ace)));
         await tester.tap(four);
         await tester.pumpAndSettle();
@@ -1153,13 +1156,14 @@ void main() {
     expect(find.text('A • 3'), findsOneWidget);
     expect(find.text('Pile: 0'), findsOneWidget);
 
-    final handle = find.text('Expand / Drag Table');
+    final handle = find.byKey(const ValueKey('tableGrip'));
     final drag = await tester.startGesture(tester.getCenter(handle));
     await drag.moveBy(const Offset(0, 36));
     await tester.pump();
     await tester.tap(find.byTooltip('Hide hand'));
     await tester.pumpAndSettle();
     expect(find.text('Hand hidden • Your turn'), findsOneWidget);
+    expect(find.text('Anyone can start'), findsOneWidget);
     container
         .read(bluffControllerProvider.notifier)
         .playCards(playerId: 'A', cardIds: ['a2'], declaredRank: Rank.ace);
@@ -1202,7 +1206,9 @@ void main() {
       expect(find.text('A • 3'), findsOneWidget);
       expect(find.text('Pile: 0'), findsOneWidget);
 
-      final handle = find.text('Expand / Drag Table');
+      final handle = find.byKey(const ValueKey('tableGrip'));
+      expect(find.text('Anyone can start'), findsOneWidget);
+      expect(find.bySemanticsLabel('Collapse table'), findsOneWidget);
       final startY = tester.getCenter(handle).dy;
       final bar = tester.widget(find.byType(AppBar));
       final drag = await tester.startGesture(tester.getCenter(handle));
@@ -1217,7 +1223,7 @@ void main() {
       expect(tester.getCenter(handle).dy, greaterThan(startY));
       expect(rebuilt, 0);
       // Option 2: collapse table, then expand back
-      await tester.tap(find.text('Expand / Drag Table'));
+      await tester.tap(find.byKey(const ValueKey('tableGrip')));
       await tester.pumpAndSettle();
       expect(find.text('A • 3'), findsNothing);
       await tester.tap(find.textContaining('Pile: 0'));

@@ -16,6 +16,7 @@ class MasterTableView extends StatefulWidget {
     required this.gameLog,
     this.playerNames = const <String, String>{},
     this.compact = false,
+    this.showTurn = true,
   });
 
   /// Public table state (`publicView()`).
@@ -29,6 +30,9 @@ class MasterTableView extends StatefulWidget {
 
   /// Whether rendered inside Mode 1's compact ~35% top split.
   final bool compact;
+
+  /// A visible hand already provides turn guidance in split view.
+  final bool showTurn;
 
   @override
   State<MasterTableView> createState() => _MasterTableState();
@@ -359,7 +363,7 @@ class _MasterTableState extends State<MasterTableView>
                           ),
                         ),
                       ),
-                    if (!compact)
+                    if (!compact && widget.showTurn)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                         child: _buildTurnBanner(compact: false),
@@ -453,7 +457,7 @@ class _MasterTableState extends State<MasterTableView>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _buildPileMeta(),
-                  if (compact) ...[
+                  if (compact && widget.showTurn) ...[
                     const SizedBox(height: 4),
                     _buildTurnBanner(compact: true),
                   ],
