@@ -531,13 +531,36 @@ class _MasterTableState extends State<MasterTableView>
         ),
       ),
     );
-    final label = Text(
-      '$name • ${player.cardCount}',
-      maxLines: 1,
+    final played = publicView.lastPlayCount;
+    final badge =
+        publicView.pileCount > 0 &&
+            publicView.lastPlayedByPlayerId == id &&
+            played > 0
+        ? _LastPlayBadge(
+            key: ValueKey((id, publicView.pileCount)),
+            count: played,
+          )
+        : null;
+    final label = DefaultTextStyle(
       style: TextStyle(
         color: active ? tableGold : Colors.white,
-        fontSize: small ? 13 : 15,
+        fontSize: small ? 12 : 15,
         fontWeight: FontWeight.w600,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: small ? 26 : 40),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(' • ${player.cardCount}'),
+            ),
+          ),
+        ],
       ),
     );
     final seat = AnimatedContainer(
@@ -564,11 +587,12 @@ class _MasterTableState extends State<MasterTableView>
             ? Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  avatar,
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: FittedBox(fit: BoxFit.scaleDown, child: label),
-                  ),
+                  if (badge != null)
+                    SizedBox(width: 32, child: badge)
+                  else
+                    avatar,
+                  const SizedBox(width: 4),
+                  Flexible(child: label),
                 ],
               )
             : Column(
@@ -581,55 +605,29 @@ class _MasterTableState extends State<MasterTableView>
                       children: [
                         avatar,
                         const SizedBox(width: 6),
-                        if (player.cardCount > 0)
+                        if (badge != null)
+                          badge
+                        else if (player.cardCount > 0)
                           TableFan(count: player.cardCount),
                       ],
                     ),
                   ),
                   const SizedBox(height: 5),
-                  Flexible(
-                    child: FittedBox(fit: BoxFit.scaleDown, child: label),
-                  ),
+                  Flexible(child: label),
                 ],
               ),
       ),
     );
 
-    final played = publicView.lastPlayCount;
-    final showLastPlay =
-        publicView.pileCount > 0 &&
-        publicView.lastPlayedByPlayerId == id &&
-        played > 0;
     final description = '$name, ${player.cardCount} cards';
     return Semantics(
       key: ValueKey('seat_$id'),
       selected: active,
-      label: showLastPlay
+      label: badge != null
           ? '$description, last played $played ${played == 1 ? "card" : "cards"}'
           : description,
       excludeSemantics: true,
-      child: Stack(
-        fit: StackFit.expand,
-        clipBehavior: Clip.none,
-        children: [
-          seat,
-          if (showLastPlay)
-            Positioned(
-              top: -6,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Center(
-                  // Pile size changes on another play, even by the same seat.
-                  child: _LastPlayBadge(
-                    key: ValueKey((id, publicView.pileCount)),
-                    count: played,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      child: seat,
     );
   }
 

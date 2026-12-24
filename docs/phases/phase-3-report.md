@@ -352,3 +352,13 @@ Split layouts show the turn in the visible hand. Hidden hands and standalone tab
 An edge-drag regression exposed a scroll reset when the hint disappeared. A stable fan key fixed it. All 53 focused Flutter tests and 43 core tests passed. Flutter and Dart analysis passed. Connection and phone checks left to the user.
 
 Manual checks pending on a phone. Drag a card to the last slot, resize and collapse the table, hide the hand and verify turn guidance.
+
+## Step L.5 — Player badges, pile and actions
+
+The latest play replaces the compact avatar or the full seat’s miniature fan. Long names shorten before the remaining count. The tooltip and accessibility label retain the full name. The pile shows up to eight staggered backs with matching flight positions and the exact public count. Enabled Challenge uses gold alongside the existing green Play and neutral Pass. No rules or protocol changes.
+
+55 local Flutter tests and 43 core tests passed. Added coverage for a 320-wide table, badge changes across passes and plays, and empty through 104-card piles. Phone and connection checks remain manual.
+
+On a phone, compare the two counts after a play, pass and challenge. Check the pile clears and the badge disappears.
+
+Flutter and Dart analysis passed after the test formatting fix.

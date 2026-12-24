@@ -201,3 +201,10 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Replace the expanded table's text divider with a slim grip. Preserve the full touch area, accessible label, tap and drag behavior, and collapsed pile summary.
 - [x] Tighten spacing around the fan and picker. Show the arrangement hint until the first successful drag in a match. Preserve all 13 ranks, held dots, selection contrast and fixed action buttons.
 - [x] Check narrow screens, long names, privacy and table modes locally. Preserve gameplay and networking. Leave phone gameplay and connection testing to the user.
+
+## Step L.5 — Player badges, pile and actions (complete)
+
+- [x] Keep remaining cards beside each name. Move the latest play count clear of the name and pair it with a small stacked-card icon. Keep it through passes until the next play or pile reset.
+- [x] Use a faint empty slot, one face-down card for a single play and staggered edges for larger piles. Bound the visible layers and preserve the exact count, existing card back and landing animation.
+- [x] Keep Pass, Play and Challenge fixed in their current order. Give enabled Play a solid green fill, Challenge a gold outline and Pass a neutral outline. Preserve disabled and pending states, tap areas and accessible labels.
+- [x] Verify narrow layouts, long names, last-play persistence, pile transitions and pending actions locally. Leave rules, networking and phone testing unchanged.

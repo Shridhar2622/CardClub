@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/hand_view/curved_hand_surface.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
+import 'package:cardclub/features/table_view/table_art.dart' show tableGold;
 import 'package:flutter/foundation.dart';
 import 'package:game_engine/game_engine.dart';
 import 'package:material_ui/material_ui.dart';
@@ -535,10 +536,10 @@ class _HandViewState extends State<HandView> {
                   }
                 : null,
             style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
+              foregroundColor: tableGold,
               disabledForegroundColor: Colors.white24,
               side: BorderSide(
-                color: canChallenge ? Colors.white38 : const Color(0xFF222222),
+                color: canChallenge ? tableGold : const Color(0xFF222222),
               ),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),

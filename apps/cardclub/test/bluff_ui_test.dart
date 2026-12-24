@@ -732,6 +732,83 @@ void main() {
     expect(card(103), findsNothing);
     await tester.pumpAndSettle();
   });
+  testWidgets('pile keeps a bounded set of staggered backs', (tester) async {
+    for (final count in [0, 1, 2, 104]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(child: TablePile(count: count)),
+        ),
+      );
+      expect(find.byType(CardBack), findsNWidgets(count.clamp(0, 8)));
+      if (count > 0) {
+        expect(find.byKey(ValueKey('pileLayer_${count - 1}')), findsOneWidget);
+      }
+    }
+    expect(pilePose(1).offset.dx, greaterThan(0));
+    expect(pilePose(2).offset.dx, lessThan(0));
+  });
+  testWidgets('compact seat separates latest play from remaining cards', (
+    tester,
+  ) async {
+    var state = _sampleState();
+    Future<void> render() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 320,
+              child: MasterTableView(
+                compact: true,
+                publicView: state.publicView(),
+                gameLog: const [],
+                playerNames: const {
+                  'A': 'A very long name for this narrow phone',
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await render();
+    state = BluffEngine.apply(
+      state,
+      const PlayCardsAction(
+        playerId: 'A',
+        cardIds: ['a1', 'a2'],
+        declaredRank: Rank.ace,
+      ),
+    ).state;
+    await render();
+    final badge = find.text('×2');
+    final remaining = find.text(' • 1');
+    expect(
+      tester.getRect(badge).right,
+      lessThan(tester.getRect(remaining).left),
+    );
+    state = BluffEngine.apply(state, const PassAction(playerId: 'B')).state;
+    await render();
+    expect(badge, findsOneWidget);
+    state = BluffEngine.apply(
+      state,
+      const PlayCardsAction(
+        playerId: 'C',
+        cardIds: ['c1'],
+        declaredRank: Rank.ace,
+      ),
+    ).state;
+    await render();
+    expect(badge, findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('seat_C')),
+        matching: find.text('×1'),
+      ),
+      findsOneWidget,
+    );
+  });
   testWidgets('table deals, plays, passes and discards backs without replay', (
     tester,
   ) async {
@@ -785,6 +862,7 @@ void main() {
     expect(find.byKey(const ValueKey('discard_0')), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('discard_0')), findsNothing);
+    expect(find.text('×2'), findsNothing);
     expect(bottom, findsNothing);
     expect(second, findsNothing);
   });
@@ -1153,7 +1231,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('A • 3'), findsOneWidget);
+    expect(find.byTooltip('A • 3'), findsOneWidget);
     expect(find.text('Pile: 0'), findsOneWidget);
 
     final handle = find.byKey(const ValueKey('tableGrip'));
@@ -1171,7 +1249,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hand hidden'), findsOneWidget);
     expect(find.text('Pile: 1'), findsOneWidget);
-    expect(find.text('A • 2'), findsOneWidget);
+    expect(find.byTooltip('A • 2'), findsOneWidget);
     expect(find.byType(PlayingCardWidget), findsNothing);
     await drag.up();
     await tester.tap(find.byTooltip('Show hand'));
@@ -1203,7 +1281,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('A • 3'), findsOneWidget);
+      expect(find.byTooltip('A • 3'), findsOneWidget);
       expect(find.text('Pile: 0'), findsOneWidget);
 
       final handle = find.byKey(const ValueKey('tableGrip'));
@@ -1225,10 +1303,10 @@ void main() {
       // Option 2: collapse table, then expand back
       await tester.tap(find.byKey(const ValueKey('tableGrip')));
       await tester.pumpAndSettle();
-      expect(find.text('A • 3'), findsNothing);
+      expect(find.byTooltip('A • 3'), findsNothing);
       await tester.tap(find.textContaining('Pile: 0'));
       await tester.pumpAndSettle();
-      expect(find.text('A • 3'), findsOneWidget);
+      expect(find.byTooltip('A • 3'), findsOneWidget);
 
       // Option 1: switch to Table/Card Tabs without losing hand
       await tester.tap(find.byTooltip('Switch to Table / Card Tabs'));
@@ -1348,11 +1426,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Pile: 0'), findsOneWidget);
-      expect(find.text('A • 3'), findsNothing);
+      expect(find.byTooltip('A • 3'), findsNothing);
 
       await tester.tap(find.text('Pile: 0'));
       await tester.pumpAndSettle();
-      expect(find.text('A • 3'), findsOneWidget);
+      expect(find.byTooltip('A • 3'), findsOneWidget);
     },
   );
 

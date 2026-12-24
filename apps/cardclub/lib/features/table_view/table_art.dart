@@ -56,12 +56,14 @@ class TableFelt extends CustomPainter {
 /// Stable placement by public play order, independent of card identity.
 ({Offset offset, double angle}) pilePose(int index) {
   if (index == 0) return (offset: Offset.zero, angle: 0.0);
+  // Alternate the exposed edges and grow upward within the pile footprint.
+  final side = index.isOdd ? 1.0 : -1.0;
   return (
     offset: Offset(
-      6 * math.sin(index * 2.14),
-      2 * math.cos(index * 1.7) - math.min(index, 10) * .55,
+      side * (3 + 1.5 * math.sin(index * 2.14)),
+      -math.min(index, 8) * .95 + .6 * math.cos(index * 1.7),
     ),
-    angle: .235 * math.sin(index * 1.92),
+    angle: side * (.09 + .055 * math.sin(index * 1.92)),
   );
 }
 
@@ -82,7 +84,7 @@ class TablePile extends StatelessWidget {
         children: [
           for (final i in [
             0,
-            for (var j = math.max(1, count - 11); j < count; j++) j,
+            for (var j = math.max(1, count - 7); j < count; j++) j,
           ])
             Transform.translate(
               key: ValueKey('pileLayer_$i'),
@@ -133,7 +135,7 @@ class TableFan extends StatelessWidget {
                         : const Color(0xff092b32),
                     border: Border.all(
                       color: count == 0
-                          ? Colors.white30
+                          ? Colors.white24
                           : const Color(0xfffff9ea),
                       width: pile ? 2 : 1,
                     ),
@@ -148,7 +150,7 @@ class TableFan extends StatelessWidget {
                   ),
                   child: count == 0
                       ? const Icon(
-                          Icons.diamond_outlined,
+                          Icons.crop_portrait_rounded,
                           color: Colors.white24,
                           size: 18,
                         )
