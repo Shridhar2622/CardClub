@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:game_engine/game_engine.dart';
 import 'package:networking/networking.dart';
 import 'package:shared_models/shared_models.dart';
 import 'package:test/test.dart';
@@ -66,14 +67,14 @@ void main() {
     final connecting = client.connect(transport: pair.clientSide);
     final rejected = expectLater(connecting, throwsStateError);
     await request;
-    final ack = client.snapshots.firstWhere((s) => s.connected);
+    final ack = client.snapshots.firstWhere((s) => s.reconnectToken == 'token');
     await pair.serverSide.send(const ProtocolEnvelope(
         type: 'joined',
         seq: 1,
         sessionId: 'room',
         playerId: 'sam',
         payload: {'reconnectToken': 'token'}));
-    await ack;
+    expect((await ack).connected, isFalse, reason: 'Lobby is still pending');
     await pair.serverSide.close();
     await rejected.timeout(const Duration(seconds: 1));
     expect(client.currentSnapshot.connected, isFalse);
@@ -173,17 +174,39 @@ void main() {
       () async {
     final alex = await join('Alex');
     final sam = await join('Sam');
+    final pat = await join('Pat');
     final first = alex.snapshots.firstWhere((s) => s.privateView != null);
     final other = sam.snapshots.firstWhere((s) => s.privateView != null);
-    room.startGame(random: Random(10));
-    final held = (await first).privateView!.hand.map((c) => c.cardId).toSet();
+    room.startGame(
+      config: const BluffSessionConfig(
+        hostPlays: false,
+        fixedDistribution: true,
+        cardsPerPlayer: 1,
+      ),
+      random: Random(10),
+    );
+    final alexSnap = await first;
+    final held = alexSnap.privateView!.hand.map((c) => c.cardId).toSet();
     expect(held, isNotEmpty);
     expect((await other).privateView!.hand.any((c) => held.contains(c.cardId)),
         isFalse);
+    await alex.sendAction(
+      PlayCardsAction(
+        playerId: alexSnap.playerId,
+        cardIds: [alexSnap.privateView!.hand.first.cardId],
+        declaredRank: alexSnap.privateView!.hand.first.rank,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await sam.sendAction(PassAction(playerId: sam.currentSnapshot.playerId));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await pat.sendAction(PassAction(playerId: pat.currentSnapshot.playerId));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
     final gone = room.lobbySnapshots
-        .firstWhere((l) => l.eligiblePlayers(hostPlays: false).length == 1);
+        .firstWhere((l) => l.eligiblePlayers(hostPlays: false).length == 2);
     await alex.disconnect();
     await gone;
+    room.returnToLobby();
     room.startGame(random: Random(20));
     final next =
         alex.snapshots.firstWhere((s) => s.publicView?.players.length == 2);

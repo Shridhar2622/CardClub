@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/bluff/collection_motion.dart';
+import 'package:cardclub/features/bluff/latency_diagnostics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:game_engine/game_engine.dart';
 import 'package:shared_models/shared_models.dart';
@@ -44,6 +45,7 @@ class BotMatchState {
     this.speed = BotSpeed.normal,
     this.seed = 42,
     this.deckCount = 1,
+    this.matchNumber = 0,
     this.paused = false,
     this.animationBusy = false,
     this.gameLog = const <String>[],
@@ -58,6 +60,7 @@ class BotMatchState {
     required this.speed,
     required this.seed,
     required this.deckCount,
+    required this.matchNumber,
     required this.paused,
     required this.animationBusy,
     required this.gameLog,
@@ -79,6 +82,9 @@ class BotMatchState {
 
   /// Number of decks in the current match.
   final int deckCount;
+
+  /// Monotonically incremented match number for offline bot matches.
+  final int matchNumber;
 
   /// Whether automatic bot turns are paused.
   final bool paused;
@@ -117,6 +123,7 @@ class BotMatchState {
     BotSpeed? speed,
     int? seed,
     int? deckCount,
+    int? matchNumber,
     bool? paused,
     bool? animationBusy,
     List<String>? gameLog,
@@ -130,6 +137,7 @@ class BotMatchState {
       speed: speed ?? this.speed,
       seed: seed ?? this.seed,
       deckCount: deckCount ?? this.deckCount,
+      matchNumber: matchNumber ?? this.matchNumber,
       paused: paused ?? this.paused,
       animationBusy: animationBusy ?? this.animationBusy,
       gameLog: gameLog ?? this.gameLog,
@@ -192,6 +200,8 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     return const BotMatchState();
   }
 
+  int _offlineMatchSeq = 0;
+
   void _cancelTimerAndBumpGeneration() {
     _generation++;
     _botTimer?.cancel();
@@ -208,6 +218,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
     bool startPaused = false,
   }) {
     _cancelTimerAndBumpGeneration();
+    latencyDiagnostics.onRenderSessionContext('offline:${++_offlineMatchSeq}');
     _botRandom = Random(seed);
     _scenario = null;
     _difficulty = difficulty;
@@ -225,6 +236,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
       speed: speed,
       seed: seed,
       deckCount: config.deckCount,
+      matchNumber: state.matchNumber + 1,
       paused: startPaused,
       animationBusy: false,
       gameLog: spectator
@@ -543,6 +555,7 @@ class BotMatchRunner extends Notifier<BotMatchState> {
       speed: BotSpeed.fast,
       seed: 777,
       deckCount: 1,
+      matchNumber: state.matchNumber + 1,
       paused: true,
       animationBusy: false,
       gameLog: log,

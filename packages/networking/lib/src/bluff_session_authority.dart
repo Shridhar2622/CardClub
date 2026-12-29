@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:game_engine/game_engine.dart';
 import 'package:networking/src/game_transport.dart';
+import 'package:networking/src/latency_metrics.dart';
 import 'package:shared_models/shared_models.dart';
 
 /// Result of validating whether a Bluff game can start.
@@ -43,7 +44,13 @@ class BluffSessionAuthority {
     required this.joinCode,
     required String hostName,
     required String hostToken,
-  }) : _httpServer = httpServer {
+    Duration? pingInterval = WebSocketTransport.defaultPingInterval,
+    Duration unjoinedTimeout = defaultUnjoinedTimeout,
+    LatencySink? latencySink,
+  })  : _httpServer = httpServer,
+        _pingInterval = pingInterval,
+        _unjoinedTimeout = unjoinedTimeout,
+        _latencySink = latencySink {
     _players[hostPlayerId] = _SessionPlayerRecord(
       playerId: hostPlayerId,
       name: hostName.trim().isEmpty ? 'Host' : hostName.trim(),
@@ -61,11 +68,16 @@ class BluffSessionAuthority {
       }
       unawaited(
         WebSocketTransformer.upgrade(request).then(
-          (socket) => attachTransport(WebSocketTransport.fromSocket(socket)),
+          (socket) => attachTransport(
+            WebSocketTransport.fromSocket(socket, pingInterval: _pingInterval),
+          ),
         ),
       );
     });
   }
+
+  /// Default timeout before an unjoined incoming transport is closed.
+  static const Duration defaultUnjoinedTimeout = Duration(seconds: 10);
 
   /// Starts an authoritative session bound to [port] (`0` for ephemeral).
   static Future<BluffSessionAuthority> start({
@@ -74,6 +86,9 @@ class BluffSessionAuthority {
     String? sessionId,
     String? joinCode,
     bool bindNetwork = true,
+    Duration? pingInterval = WebSocketTransport.defaultPingInterval,
+    Duration unjoinedTimeout = defaultUnjoinedTimeout,
+    LatencySink? latencySink,
   }) async {
     final rng = Random.secure();
     final resolvedSessionId =
@@ -96,6 +111,9 @@ class BluffSessionAuthority {
       joinCode: resolvedJoinCode,
       hostName: hostName,
       hostToken: hostToken,
+      pingInterval: pingInterval,
+      unjoinedTimeout: unjoinedTimeout,
+      latencySink: latencySink,
     );
   }
 
@@ -103,6 +121,9 @@ class BluffSessionAuthority {
   static const String hostPlayerId = 'host';
 
   final HttpServer? _httpServer;
+  final Duration? _pingInterval;
+  final Duration _unjoinedTimeout;
+  final LatencySink? _latencySink;
 
   /// Active session ID.
   final String sessionId;
@@ -120,6 +141,7 @@ class BluffSessionAuthority {
       <String, _SessionPlayerRecord>{};
   final _subscriptions =
       Map<GameTransport, List<StreamSubscription<dynamic>>>.identity();
+  final _unjoinedTimers = Map<GameTransport, Timer>.identity();
   // The same seat can reconnect from a different app version.
   final _singleTable = Set<GameTransport>.identity();
   bool _closed = false;
@@ -131,12 +153,16 @@ class BluffSessionAuthority {
   int _lobbyVersion = 1;
   int _configVersion = 1;
   int _stateVersion = 0;
+  int _matchNumber = 0;
   bool _gameStarted = false;
 
   BluffSessionConfig _config = const BluffSessionConfig();
   BluffState? _gameState;
   final _matchClock = Stopwatch();
   final List<String> _gameLog = <String>[];
+
+  /// Current authoritative match number (`0` before first game starts).
+  int get matchNumber => _matchNumber;
 
   /// Stream of authoritative lobby snapshots emitted locally.
   Stream<LobbySnapshot> get lobbySnapshots => _lobbyController.stream;
@@ -192,6 +218,13 @@ class BluffSessionAuthority {
     if (_subscriptions.containsKey(transport)) return;
     String? boundPlayerId = initialPlayerId;
     final listeners = _subscriptions[transport] = [];
+    if (boundPlayerId == null) {
+      _unjoinedTimers[transport] = Timer(_unjoinedTimeout, () {
+        _unjoinedTimers.remove(transport);
+        if (_closed || boundPlayerId != null) return;
+        unawaited(_release(transport));
+      });
+    }
     listeners.add(transport.incoming.listen((envelope) {
       if (!_subscriptions.containsKey(transport)) return;
       final record = _players[boundPlayerId];
@@ -211,6 +244,9 @@ class BluffSessionAuthority {
           _sendMatchTo(record);
         } else if (boundPlayerId == null) {
           boundPlayerId = _handleJoin(transport, envelope);
+          if (boundPlayerId != null) {
+            _unjoinedTimers.remove(transport)?.cancel();
+          }
         }
         return;
       }
@@ -250,6 +286,20 @@ class BluffSessionAuthority {
           if (!record.isHost) unawaited(_release(transport));
         case 'action':
           _handleAction(transport, record, envelope);
+        case 'ping':
+          _sendTo(
+            transport,
+            ProtocolEnvelope(
+              type: 'pong',
+              seq: envelope.seq,
+              sessionId: sessionId,
+              playerId: record.playerId,
+              payload: <String, dynamic>{
+                if (envelope.payload['pingId'] != null)
+                  'pingId': envelope.payload['pingId'],
+              },
+            ),
+          );
         default:
           _sendError(transport,
               seq: envelope.seq,
@@ -272,6 +322,7 @@ class BluffSessionAuthority {
   }
 
   Future<void> _release(GameTransport transport) async {
+    _unjoinedTimers.remove(transport)?.cancel();
     _singleTable.remove(transport);
     final listeners = _subscriptions.remove(transport);
     if (listeners == null) return;
@@ -419,6 +470,7 @@ class BluffSessionAuthority {
       cardsPerPlayer: config.cardsPerPlayer,
       direction: config.direction,
       hostPlays: config.hostPlays,
+      cardBackId: _gameStarted ? _config.cardBackId : config.cardBackId,
     );
     for (final record in _players.values) {
       final t = record.transport;
@@ -464,6 +516,13 @@ class BluffSessionAuthority {
 
   /// Starts the Bluff game using [BluffEngine.newGame] and broadcasts views.
   void startGame({BluffSessionConfig? config, Random? random}) {
+    if (_gameStarted &&
+        _gameState != null &&
+        _gameState!.winnerPlayerId == null) {
+      throw StateError(
+        'Cannot start a new match while a match is still in progress.',
+      );
+    }
     if (config != null) {
       updateConfig(config);
     }
@@ -484,6 +543,7 @@ class BluffSessionAuthority {
     );
 
     _gameState = BluffEngine.newGame(bluffConfig, random: random ?? Random());
+    _matchNumber++;
     _matchClock
       ..reset()
       ..start();
@@ -494,8 +554,80 @@ class BluffSessionAuthority {
       ..clear()
       ..add('Game started — any player may lead');
 
+    final sink = (_latencySink?.enabled ?? false) ? _latencySink : null;
+    sink?.onMatchContext(
+      sessionId: sessionId,
+      isHost: true,
+      matchNumber: _matchNumber,
+    );
+
     _broadcastLobby();
     _broadcastState(starting: true);
+  }
+
+  /// Returns the active room to the lobby between matches (idempotent).
+  ///
+  /// Throws [StateError] if a match is currently in progress (`winnerPlayerId == null`).
+  /// Preserves room identity, connected players, reconnect tokens, sequence
+  /// numbers, and configuration while clearing match-specific state.
+  void returnToLobby() {
+    if (_closed || (!_gameStarted && _gameState == null)) return;
+    if (_gameStarted &&
+        _gameState != null &&
+        _gameState!.winnerPlayerId == null) {
+      throw StateError(
+        'Cannot return to lobby while a match is still in progress.',
+      );
+    }
+    _gameStarted = false;
+    _gameState = null;
+    _matchClock
+      ..stop()
+      ..reset();
+    _gameLog.clear();
+    _lobbyVersion++;
+    _broadcastLobby();
+    for (final record in _players.values) {
+      final t = record.transport;
+      if (record.connected && t != null) {
+        _sendTo(
+          t,
+          ProtocolEnvelope(
+            type: 'return_to_lobby',
+            seq: ++_serverSeq,
+            sessionId: sessionId,
+            playerId: record.playerId,
+            payload: <String, dynamic>{
+              'version': _lobbyVersion,
+              'matchNumber': _matchNumber,
+            },
+          ),
+        );
+      }
+    }
+  }
+
+  /// Gracefully notifies connected clients and closes the room.
+  Future<void> endRoom({String message = 'Host ended the room.'}) async {
+    if (_closed) return;
+    for (final record in _players.values) {
+      final t = record.transport;
+      if (record.connected && t != null) {
+        _sendTo(
+          t,
+          ProtocolEnvelope(
+            type: 'room_closed',
+            seq: ++_serverSeq,
+            sessionId: sessionId,
+            playerId: record.playerId,
+            payload: <String, dynamic>{'message': message},
+          ),
+        );
+      }
+    }
+    // Bounded flush window so connected sockets receive `room_closed` before close.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await close();
   }
 
   void _handleAction(
@@ -527,13 +659,48 @@ class BluffSessionAuthority {
       return;
     }
 
+    if (envelope.payload.containsKey('matchNumber')) {
+      final rawMatch = envelope.payload['matchNumber'];
+      if (rawMatch is! int || rawMatch < 1) {
+        _sendError(
+          transport,
+          seq: envelope.seq,
+          playerId: playerId,
+          code: 'MALFORMED_ACTION',
+          message: 'Invalid matchNumber.',
+        );
+        return;
+      }
+      if (rawMatch != _matchNumber) {
+        _sendError(
+          transport,
+          seq: envelope.seq,
+          playerId: playerId,
+          code: 'STALE_MATCH',
+          message: 'Action belongs to an earlier or different match.',
+        );
+        return;
+      }
+    } else if (_matchNumber > 1) {
+      _sendError(
+        transport,
+        seq: envelope.seq,
+        playerId: playerId,
+        code: 'STALE_MATCH',
+        message: 'Client must include matchNumber for rematch actions.',
+      );
+      return;
+    }
+
     if (envelope.seq <= record.lastClientSeq) {
       // Idempotent duplicate action: re-sync this client only.
       _sendStateToRecord(record);
       return;
     }
 
+    final sink = (_latencySink?.enabled ?? false) ? _latencySink : null;
     final BluffAction action;
+    final actionType = envelope.payload['actionType'] as String? ?? '';
     try {
       action = _parseAction(playerId, envelope.payload);
     } on FormatException catch (e) {
@@ -548,7 +715,13 @@ class BluffSessionAuthority {
     }
 
     try {
+      final Stopwatch? applyWatch =
+          sink != null ? (Stopwatch()..start()) : null;
       final result = BluffEngine.apply(state, action);
+      if (applyWatch != null) {
+        applyWatch.stop();
+        sink!.recordHostValidationUs(applyWatch.elapsedMicroseconds);
+      }
       record.lastClientSeq = envelope.seq;
       _gameState = result.state;
       if (result.state.winnerPlayerId != null) _matchClock.stop();
@@ -558,7 +731,11 @@ class BluffSessionAuthority {
       if (_gameLog.length > 30) {
         _gameLog.removeRange(30, _gameLog.length);
       }
-      _broadcastState();
+      _broadcastState(
+        ackPlayerId: playerId,
+        ackSeq: envelope.seq,
+        ackActionType: actionType,
+      );
     } on BluffInvalidActionException catch (e) {
       _sendError(
         transport,
@@ -648,23 +825,44 @@ class BluffSessionAuthority {
     );
   }
 
-  void _broadcastState({bool starting = false}) =>
-      _sendState(_players.values, starting: starting);
+  void _broadcastState({
+    bool starting = false,
+    String? ackPlayerId,
+    int? ackSeq,
+    String? ackActionType,
+  }) =>
+      _sendState(
+        _players.values,
+        starting: starting,
+        ackPlayerId: ackPlayerId,
+        ackSeq: ackSeq,
+        ackActionType: ackActionType,
+      );
 
   void _sendStateToRecord(_SessionPlayerRecord record) => _sendState([record]);
 
-  void _sendState(Iterable<_SessionPlayerRecord> recipients,
-      {bool starting = false}) {
+  void _sendState(
+    Iterable<_SessionPlayerRecord> recipients, {
+    bool starting = false,
+    String? ackPlayerId,
+    int? ackSeq,
+    String? ackActionType,
+  }) {
     final state = _gameState;
     if (state == null) return;
+    final sink = (_latencySink?.enabled ?? false) ? _latencySink : null;
+    final Stopwatch? projectWatch =
+        sink != null ? (Stopwatch()..start()) : null;
     final batch =
         state.projectViews(durationMs: _matchClock.elapsedMilliseconds);
     final publicJson = batch.table.toJson();
     final log = List<String>.unmodifiable(_gameLog);
+    final projectUs = projectWatch?.elapsedMicroseconds ?? 0;
     for (final record in recipients) {
       final transport = record.transport;
       if (!record.connected || transport == null) continue;
       if (starting) _sendStartTo(transport);
+      final Stopwatch? sendWatch = sink != null ? (Stopwatch()..start()) : null;
       final id = record.playerId;
       final playing = state.hands.containsKey(id) &&
           (id != hostPlayerId || _config.hostPlays);
@@ -680,12 +878,22 @@ class BluffSessionAuthority {
           playerId: id,
           payload: <String, dynamic>{
             'version': _stateVersion,
+            if (_matchNumber > 0) 'matchNumber': _matchNumber,
             'publicView': publicJson,
             'privateView': privateJson,
             'gameLog': log,
+            if (ackPlayerId != null) 'ackPlayerId': ackPlayerId,
+            if (ackSeq != null) 'ackSeq': ackSeq,
+            if (ackActionType != null) 'ackActionType': ackActionType,
           },
         ),
       );
+      if (sendWatch != null) {
+        sink!.recordHostBroadcastUs(
+          projectUs + sendWatch.elapsedMicroseconds,
+          isLoopback: transport is LoopbackTransport,
+        );
+      }
     }
   }
 

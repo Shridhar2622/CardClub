@@ -60,10 +60,10 @@ class TableFelt extends CustomPainter {
   final side = index.isOdd ? 1.0 : -1.0;
   return (
     offset: Offset(
-      side * (3 + 1.5 * math.sin(index * 2.14)),
-      -math.min(index, 8) * .95 + .6 * math.cos(index * 1.7),
+      side * (2.6 + 1.4 * math.sin(index * 2.14)),
+      -math.min(index, 10) * .85 + .8 * math.cos(index * 1.7),
     ),
-    angle: side * (.09 + .055 * math.sin(index * 1.92)),
+    angle: side * (.065 + .06 * math.sin(index * 1.92)),
   );
 }
 
@@ -75,6 +75,10 @@ class TablePile extends StatelessWidget {
   Widget build(BuildContext context) {
     if (count == 0) return const TableFan(count: 0, pile: true);
     // Bound overdraw on large multi-deck piles. Keep the bottom as a base.
+    final layers = <int>[
+      0,
+      for (var j = math.max(1, count - 7); j < count; j++) j,
+    ];
     return SizedBox(
       width: 76,
       height: 82,
@@ -82,16 +86,29 @@ class TablePile extends StatelessWidget {
         clipBehavior: Clip.none,
         alignment: Alignment.center,
         children: [
-          for (final i in [
-            0,
-            for (var j = math.max(1, count - 7); j < count; j++) j,
-          ])
+          for (final i in layers)
             Transform.translate(
               key: ValueKey('pileLayer_$i'),
               offset: pilePose(i).offset,
               child: Transform.rotate(
                 angle: pilePose(i).angle,
-                child: const TableFan(count: 1, pile: true),
+                child: (i == 0 || i >= count - 2)
+                    ? DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: i == 0
+                                  ? const Color(0x66000000)
+                                  : const Color(0x44000000),
+                              blurRadius: i == 0 ? 6 : 3.5,
+                              offset: Offset(0, i == 0 ? 2.5 : 1.5),
+                            ),
+                          ],
+                        ),
+                        child: const TableFan(count: 1, pile: true),
+                      )
+                    : const TableFan(count: 1, pile: true),
               ),
             ),
         ],
@@ -102,6 +119,7 @@ class TablePile extends StatelessWidget {
 
 /// An illustrative fan. It receives only a public quantity.
 class TableFan extends StatelessWidget {
+  static const pileCardSize = Size(49, 68.6);
   const TableFan({super.key, required this.count, this.pile = false});
   final int count;
   final bool pile;
@@ -109,7 +127,7 @@ class TableFan extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = count.clamp(1, 5);
-    final w = pile ? 49.0 : 15.0;
+    final w = pile ? pileCardSize.width : 15.0;
     return SizedBox(
       width: pile ? 76 : 52,
       height: pile ? 82 : 28,
@@ -126,7 +144,7 @@ class TableFan extends StatelessWidget {
                 angle: (i - (n - 1) / 2) * (pile ? 0.07 : 0.16),
                 child: Container(
                   width: w,
-                  height: w * 1.4,
+                  height: pile ? pileCardSize.height : w * 1.4,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(pile ? 5 : 2),

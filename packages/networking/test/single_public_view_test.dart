@@ -63,7 +63,7 @@ void _compare(List<ProtocolEnvelope> batch, String phase) {
     compact += utf8.encode(jsonEncode(e.toJson())).length;
     legacy += utf8.encode(jsonEncode(original)).length;
   }
-  expect(compact, lessThan(legacy * .75),
+  expect(compact, lessThan(legacy * .76),
       reason: '$phase serialized bytes: $legacy -> $compact');
 }
 

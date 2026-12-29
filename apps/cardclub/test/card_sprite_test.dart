@@ -165,7 +165,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(PlayingCardWidget).first);
       await tester.pump();
-      expect(find.text('Selected: 1'), findsOneWidget);
+      expect(find.textContaining('Playing as 1 '), findsOneWidget);
 
       // Horizontal scroll in curved hand works cleanly without overflow
       await tester.drag(

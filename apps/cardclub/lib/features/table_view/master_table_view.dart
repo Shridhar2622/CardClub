@@ -1,8 +1,12 @@
 import 'dart:math' as math;
 
-import 'package:cardclub/features/table_view/table_art.dart';
+import 'package:cardclub/features/bluff/card_flight_overlay.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/bluff/collection_motion.dart';
+import 'package:cardclub/features/bluff/latency_diagnostics.dart';
+import 'package:cardclub/features/hand_view/playing_card_widget.dart'
+    show kCardClubGreen;
+import 'package:cardclub/features/table_view/table_art.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
@@ -17,6 +21,9 @@ class MasterTableView extends StatefulWidget {
     this.playerNames = const <String, String>{},
     this.compact = false,
     this.showTurn = true,
+    this.showChallengeBanner = true,
+    this.localPlayerId,
+    this.onRemotePlayLanded,
   });
 
   /// Public table state (`publicView()`).
@@ -28,11 +35,20 @@ class MasterTableView extends StatefulWidget {
   /// Optional display-name lookup keyed by player ID.
   final Map<String, String> playerNames;
 
-  /// Whether rendered inside Mode 1's compact ~35% top split.
+  /// Whether rendered inside compact split view.
   final bool compact;
 
   /// A visible hand already provides turn guidance in split view.
   final bool showTurn;
+
+  /// Whether to show the public challenge summary banner below the table.
+  final bool showChallengeBanner;
+
+  /// Optional local player ID used to display `"You declared"`.
+  final String? localPlayerId;
+
+  /// Called once when the first card of a remote play lands on the pile.
+  final VoidCallback? onRemotePlayLanded;
 
   @override
   State<MasterTableView> createState() => _MasterTableState();
@@ -41,23 +57,46 @@ class MasterTableView extends StatefulWidget {
 enum _Action { deal, play, pass, discard, challenge }
 
 class _MasterTableState extends State<MasterTableView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   BluffPublicView get publicView => widget.publicView;
   List<String> get gameLog => widget.gameLog;
   Map<String, String> get playerNames => widget.playerNames;
   bool get compact => widget.compact;
   final _pile = GlobalKey();
   final _seats = <String, GlobalKey>{};
-  late final _motion = CollectionMotion(vsync: this);
+  CardFlightOverlayState? _overlay;
+
+  late final _motion = CollectionMotion(vsync: this)
+    ..addListener(_onMotionTick);
+  late final AnimationController _declAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+    value: 1,
+  );
   String? _recipient;
   _Action? _action;
   int _quantity = 0;
   TablePile? _settled;
   bool _initialized = false;
+  bool _suppressPlayBacks = false;
+  bool _remoteLandedNotified = false;
+  bool _waitingForLayout = false;
+
+  void _onMotionTick() {
+    if (_action == _Action.play &&
+        !_suppressPlayBacks &&
+        !_remoteLandedNotified &&
+        (_flightTime(0) >= 1.0 ||
+            _motion.status == AnimationStatus.completed)) {
+      _remoteLandedNotified = true;
+      widget.onRemotePlayLanded?.call();
+    }
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _overlay = CardFlightOverlay.maybeOf(context)?..registerPile(_pile);
     if (MediaQuery.disableAnimationsOf(context)) {
       _motion.stop();
       _action = null;
@@ -68,18 +107,39 @@ class _MasterTableState extends State<MasterTableView>
   }
 
   void _deal() {
-    final count = publicView.players.fold<int>(
-      0,
-      (sum, p) => sum + p.cardCount,
-    );
+    // Use a fixed decorative count per seat so deal animation never leaks
+    // private hand sizes.
+    final count = publicView.players.length * 3;
     if (count > 0) _start(_Action.deal, count, 1550);
   }
 
-  void _start(_Action action, int count, int ms, {String? seat}) {
+  void _start(
+    _Action action,
+    int count,
+    int ms, {
+    String? seat,
+    bool suppressPlayBacks = false,
+  }) {
     _action = action;
     _recipient = seat;
     _quantity = count;
+    _suppressPlayBacks = suppressPlayBacks;
+    _remoteLandedNotified = false;
     _motion.duration = Duration(milliseconds: ms);
+    // The screen overlay resolves the destination after this frame's layout.
+    // Start both tickers in the same phase, even on a slow first frame.
+    _waitingForLayout = suppressPlayBacks && _overlay != null;
+    if (_waitingForLayout) {
+      _motion.value = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_waitingForLayout) return;
+        _waitingForLayout = false;
+        if (_action == _Action.play && _suppressPlayBacks) {
+          _motion.forward(from: 0);
+        }
+      });
+      return;
+    }
     _motion.forward(from: 0);
   }
 
@@ -92,17 +152,29 @@ class _MasterTableState extends State<MasterTableView>
     if (id != null) {
       _action = _Action.challenge;
       _recipient = id;
+      _suppressPlayBacks = false;
       _motion.start(before.pileCount);
+      latencyDiagnostics.recordAnimationStartFromState();
     } else if (publicView.isOpeningPlay && !before.isOpeningPlay) {
       _deal();
     } else if (publicView.pileCount > before.pileCount &&
         publicView.lastPlayedByPlayerId != null) {
+      final isLocalPlay =
+          widget.localPlayerId != null &&
+          publicView.lastPlayedByPlayerId == widget.localPlayerId;
+      _declAnim.forward(from: 0);
       _start(
         _Action.play,
         publicView.pileCount - before.pileCount,
-        560,
+        isLocalPlay
+            ? PlacementTiming.durationMs(
+                publicView.pileCount - before.pileCount,
+              )
+            : 560,
         seat: publicView.lastPlayedByPlayerId,
+        suppressPlayBacks: isLocalPlay,
       );
+      latencyDiagnostics.recordAnimationStartFromState();
     } else if (before.pileCount > 0 && publicView.pileCount == 0) {
       _start(_Action.discard, before.pileCount, 650);
     } else if (publicView.pileCount > 0 &&
@@ -113,12 +185,25 @@ class _MasterTableState extends State<MasterTableView>
 
   @override
   void dispose() {
+    _overlay?.unregisterPile(_pile);
+    _declAnim.dispose();
     _motion.dispose();
     super.dispose();
   }
 
   // Share the same timeline between airborne cards and settled layers.
   double _flightTime(int i) {
+    if (_action == _Action.play && _suppressPlayBacks) {
+      // Excess cards are represented by the last eight visible flights.
+      final index = math.max<int>(
+        0,
+        i - math.max<int>(0, _quantity - PlacementTiming.maxCards),
+      );
+      return PlacementTiming.progress(
+        _motion.value * _motion.duration!.inMilliseconds,
+        index,
+      );
+    }
     final span = _quantity == 1
         ? 0.0
         : _action == _Action.deal
@@ -240,6 +325,7 @@ class _MasterTableState extends State<MasterTableView>
       );
     }
     final playing = action == _Action.play;
+    if (playing && _suppressPlayBacks) return const SizedBox.shrink();
     final discarding = action == _Action.discard;
     final pileScale =
         (pile.localToGlobal(
@@ -368,7 +454,9 @@ class _MasterTableState extends State<MasterTableView>
                         padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
                         child: _buildTurnBanner(compact: false),
                       ),
-                    if (publicView.lastChallengeSummary != null)
+                    if (widget.showChallengeBanner &&
+                        publicView.lastChallengeSummary != null &&
+                        !(_motion.isAnimating && _action == _Action.challenge))
                       _buildChallengeBanner(publicView.lastChallengeSummary!),
                     if (!compact) _buildGameLogPanel(),
                   ],
@@ -447,32 +535,11 @@ class _MasterTableState extends State<MasterTableView>
           ],
         ),
         const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _pileCards(),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildPileMeta(),
-                  if (compact && widget.showTurn) ...[
-                    const SizedBox(height: 4),
-                    _buildTurnBanner(compact: true),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (compact && gameLog.isNotEmpty)
-          Text(
-            gameLog.first,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
-          ),
+        _buildPileAndDeclaration(compact: true),
+        if (compact && widget.showTurn) ...[
+          const SizedBox(height: 4),
+          _buildTurnBanner(compact: true),
+        ],
       ],
     );
   }
@@ -483,7 +550,7 @@ class _MasterTableState extends State<MasterTableView>
       animation: _motion,
       builder: (_, _) {
         var count = publicView.pileCount;
-        if (_motion.isAnimating &&
+        if ((_motion.isAnimating || _waitingForLayout) &&
             (_action == _Action.play || _action == _Action.discard)) {
           final playing = _action == _Action.play;
           count = playing ? count - _quantity : _quantity;
@@ -500,10 +567,7 @@ class _MasterTableState extends State<MasterTableView>
     ),
   );
 
-  Widget _centerPile() => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [_pileCards(), _buildPileMeta()],
-  );
+  Widget _centerPile() => _buildPileAndDeclaration(compact: false);
 
   Widget _seat(int i, bool small) {
     final player = publicView.players[i];
@@ -531,66 +595,46 @@ class _MasterTableState extends State<MasterTableView>
         ),
       ),
     );
-    final played = publicView.lastPlayCount;
-    final badge =
-        publicView.pileCount > 0 &&
-            publicView.lastPlayedByPlayerId == id &&
-            played > 0
-        ? _LastPlayBadge(
-            key: ValueKey((id, publicView.pileCount)),
-            count: played,
-          )
-        : null;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final label = DefaultTextStyle(
       style: TextStyle(
-        color: active ? tableGold : Colors.white,
+        color: active ? kCardClubGreen : Colors.white,
         fontSize: small ? 12 : 15,
         fontWeight: FontWeight.w600,
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: small ? 26 : 40),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(' • ${player.cardCount}'),
-            ),
-          ),
-        ],
-      ),
+      child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
     );
     final seat = AnimatedContainer(
       key: _seats.putIfAbsent(id, () => GlobalKey()),
-      duration: const Duration(milliseconds: 210),
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 210),
+      curve: Curves.easeOut,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
-        color: active ? const Color(0xff303121) : const Color(0xf0082925),
+        color: active ? const Color(0xFF0A2414) : const Color(0xf0082925),
         borderRadius: BorderRadius.circular(small ? 20 : 16),
         border: Border.all(
-          color: active ? tableGold : Colors.white24,
+          color: active ? kCardClubGreen : Colors.white24,
           width: active ? 2 : 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: active ? const Color(0x66ffc962) : Colors.black26,
-            blurRadius: active ? 13 : 4,
+            color: active
+                ? kCardClubGreen.withValues(alpha: 0.35)
+                : Colors.black26,
+            blurRadius: active ? 12 : 4,
+            spreadRadius: active ? 1 : 0,
           ),
         ],
       ),
       child: Tooltip(
-        message: '$name • ${player.cardCount}',
+        message: name,
         child: small
             ? Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (badge != null)
-                    SizedBox(width: 32, child: badge)
-                  else
-                    avatar,
+                  avatar,
                   const SizedBox(width: 4),
                   Flexible(child: label),
                 ],
@@ -604,11 +648,10 @@ class _MasterTableState extends State<MasterTableView>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         avatar,
-                        const SizedBox(width: 6),
-                        if (badge != null)
-                          badge
-                        else if (player.cardCount > 0)
-                          TableFan(count: player.cardCount),
+                        if (publicView.winnerPlayerId != id) ...[
+                          const SizedBox(width: 6),
+                          const TableFan(count: 3),
+                        ],
                       ],
                     ),
                   ),
@@ -619,44 +662,117 @@ class _MasterTableState extends State<MasterTableView>
       ),
     );
 
-    final description = '$name, ${player.cardCount} cards';
+    final description = name;
     return Semantics(
       key: ValueKey('seat_$id'),
       selected: active,
-      label: badge != null
-          ? '$description, last played $played ${played == 1 ? "card" : "cards"}'
-          : description,
+      label: description,
       excludeSemantics: true,
       child: seat,
     );
   }
 
-  Widget _buildPileMeta() {
+  Widget _buildPileAndDeclaration({required bool compact}) {
     final declared = publicView.declaredRank;
-    return Column(
-      crossAxisAlignment: compact
-          ? CrossAxisAlignment.start
-          : CrossAxisAlignment.center,
+    final lastPlayerId = publicView.lastPlayedByPlayerId;
+    final hasDeclaration =
+        publicView.pileCount > 0 &&
+        declared != null &&
+        lastPlayerId != null &&
+        publicView.lastPlayCount > 0;
+
+    final Widget declarationContent;
+    if (hasDeclaration) {
+      final actor = lastPlayerId == widget.localPlayerId
+          ? 'You'
+          : _nameOf(lastPlayerId);
+      final shortRank = rankShortLabel(declared);
+      final qty = publicView.lastPlayCount;
+      final readable = rankClaim(declared, qty);
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      final column = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            '$actor declared',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '$qty × $shortRank',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: kCardClubGreen,
+              fontSize: compact ? 20 : 24,
+              fontWeight: FontWeight.w800,
+              height: 1.1,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            readable,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white54, fontSize: 11),
+          ),
+        ],
+      );
+      declarationContent = reduceMotion
+          ? column
+          : FadeTransition(
+              opacity: CurvedAnimation(
+                parent: _declAnim,
+                curve: Curves.easeOut,
+              ),
+              child: SlideTransition(
+                position:
+                    Tween<Offset>(
+                      begin: const Offset(0, 0.12),
+                      end: Offset.zero,
+                    ).animate(
+                      CurvedAnimation(parent: _declAnim, curve: Curves.easeOut),
+                    ),
+                child: column,
+              ),
+            );
+    } else {
+      declarationContent = const Text(
+        'No cards played',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: Colors.white54, fontSize: 13),
+      );
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Text(
-          'Pile: ${publicView.pileCount}',
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w700,
-            fontSize: 15,
-          ),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _pileCards(),
+            const SizedBox(height: 4),
+            Text(
+              'Pile: ${publicView.pileCount}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 2),
-        Text(
-          declared == null
-              ? 'Declared: -'
-              : 'Declared: ${rankShortLabel(declared)}',
-          style: TextStyle(
-            color: declared != null ? tableGold : Colors.white54,
-            fontWeight: FontWeight.w600,
-            fontSize: compact ? 15 : 18,
-          ),
-        ),
+        SizedBox(width: compact ? 14 : 18),
+        Flexible(child: declarationContent),
       ],
     );
   }
@@ -756,53 +872,6 @@ class _MasterTableState extends State<MasterTableView>
             ),
         ],
       ),
-    );
-  }
-}
-
-class _LastPlayBadge extends StatelessWidget {
-  const _LastPlayBadge({required super.key, required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final badge = Container(
-      height: 16,
-      constraints: const BoxConstraints(maxWidth: 60),
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      decoration: BoxDecoration(
-        color: const Color(0xff082925),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: tableGold),
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.style, size: 11, color: tableGold),
-            const SizedBox(width: 2),
-            Text(
-              '×$count',
-              style: const TextStyle(
-                color: tableGold,
-                fontSize: 11,
-                height: 1,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (MediaQuery.disableAnimationsOf(context)) return badge;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.82, end: 1.0),
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutBack,
-      builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
-      child: badge,
     );
   }
 }

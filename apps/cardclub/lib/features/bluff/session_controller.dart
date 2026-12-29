@@ -1,13 +1,27 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cardclub/features/bluff/latency_diagnostics.dart';
 import 'package:cardclub/spike/local_ip_helper.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:game_engine/game_engine.dart';
 import 'package:networking/networking.dart';
 import 'package:shared_models/shared_models.dart';
+
+/// Automatic guest reconnection state.
+enum ReconnectPhase {
+  /// Connected, host, or not yet disconnected.
+  idle,
+
+  /// Actively attempting bounded exponential-backoff recovery.
+  reconnecting,
+
+  /// Automatic retries exhausted or definitively rejected; manual Retry/Leave offered.
+  exhausted,
+}
 
 /// Live multiplayer session UI state shared across Lobby, Config, and Game.
 class SessionUiState {
@@ -15,6 +29,7 @@ class SessionUiState {
   const SessionUiState({
     this.isHost = false,
     this.isBusy = false,
+    this.reconnectPhase = ReconnectPhase.idle,
     this.hostIps = const <LocalIpCandidate>[],
     this.selectedHostIp,
     this.boundAddress = 'unbound',
@@ -29,6 +44,15 @@ class SessionUiState {
 
   /// Whether a network operation (starting/joining) is in progress.
   final bool isBusy;
+
+  /// Current automatic guest reconnection phase.
+  final ReconnectPhase reconnectPhase;
+
+  /// Whether automatic or manual reconnection is currently in progress.
+  bool get isReconnecting => reconnectPhase == ReconnectPhase.reconnecting;
+
+  /// Whether automatic retries were exhausted or definitively rejected.
+  bool get reconnectExhausted => reconnectPhase == ReconnectPhase.exhausted;
 
   /// Candidate local IPv4 addresses on the host with interface names.
   final List<LocalIpCandidate> hostIps;
@@ -88,6 +112,7 @@ class SessionUiState {
   SessionUiState copyWith({
     bool? isHost,
     bool? isBusy,
+    ReconnectPhase? reconnectPhase,
     List<LocalIpCandidate>? hostIps,
     String? selectedHostIp,
     String? boundAddress,
@@ -101,6 +126,7 @@ class SessionUiState {
     return SessionUiState(
       isHost: isHost ?? this.isHost,
       isBusy: isBusy ?? this.isBusy,
+      reconnectPhase: reconnectPhase ?? this.reconnectPhase,
       hostIps: hostIps ?? this.hostIps,
       selectedHostIp: clearHostIp
           ? null
@@ -121,28 +147,148 @@ final sessionControllerProvider =
 /// Coordinates [BluffSessionAuthority] (host) and [BluffSessionClient]
 /// (both host via [LoopbackTransport] and joiners via [WebSocketTransport]).
 class SessionController extends Notifier<SessionUiState> {
+  static const List<Duration> _defaultBackoffDelays = <Duration>[
+    Duration(milliseconds: 500),
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+  ];
+  static const Duration _defaultRecoveryBudget = Duration(seconds: 30);
+
+  List<Duration> _backoffDelays = _defaultBackoffDelays;
+  Duration _recoveryBudget = _defaultRecoveryBudget;
+
+  /// Overrides backoff delays and total recovery budget in tests.
+  @visibleForTesting
+  void setReconnectTimingForTesting({
+    List<Duration>? backoffDelays,
+    Duration? recoveryBudget,
+  }) {
+    _backoffDelays = backoffDelays ?? _defaultBackoffDelays;
+    _recoveryBudget = recoveryBudget ?? _defaultRecoveryBudget;
+  }
+
   // Only the action row listens. A successful socket write is not acceptance.
   final _pending = ValueNotifier<BluffAction?>(null);
   ValueListenable<BluffAction?> get pendingMove => _pending;
   Timer? _moveTimeout;
+  int? _pendingSeq;
+  String? _pendingSessionId;
+  String? _pendingPlayerId;
+  int? _pendingMatchNumber;
+
+  Timer? _reconnectTimer;
+  Stopwatch? _recoveryClock;
+  int _reconnectAttempt = 0;
+  bool _reconnectInFlight = false;
+  bool _isBackgrounded = false;
+  bool _intentionalLeave = false;
+  Future<GameTransport> Function()? _reconnectTransportFactory;
 
   void _finishMove() {
     _moveTimeout?.cancel();
     _moveTimeout = null;
+    _pendingSeq = null;
+    _pendingSessionId = null;
+    _pendingPlayerId = null;
+    _pendingMatchNumber = null;
     _pending.value = null;
   }
 
   void _receive(BluffSessionClient client, BluffClientSnapshot snap) {
     if (!identical(client, _client)) return;
-    final changed = !identical(state.snapshot?.publicView, snap.publicView);
-    if (changed || !snap.connected || snap.errorMessage != null) {
-      _finishMove();
+    if (snap.sessionId.isNotEmpty) {
+      latencyDiagnostics.onMatchContext(
+        sessionId: snap.sessionId,
+        isHost: client.isHost,
+        matchNumber: snap.matchNumber,
+      );
+      latencyDiagnostics.updateMatchDurationMs(snap.publicView?.durationMs);
     }
+    final changed = !identical(state.snapshot?.publicView, snap.publicView);
+    if (changed && latencyDiagnostics.enabled) {
+      latencyDiagnostics.markStateEmittedToUi();
+    }
+    if (_pending.value != null) {
+      final sessionChanged =
+          snap.sessionId != _pendingSessionId ||
+          snap.playerId != _pendingPlayerId;
+      final matchChanged =
+          snap.matchNumber != null &&
+          _pendingMatchNumber != null &&
+          snap.matchNumber != _pendingMatchNumber;
+      final matchEnded = snap.publicView?.winnerPlayerId != null;
+      final matchingAck =
+          snap.lastAckPlayerId == _pendingPlayerId &&
+          snap.lastAckSeq != null &&
+          snap.lastAckSeq == _pendingSeq;
+      // Safe fallback for legacy hosts that omit matchNumber/ackPlayerId/ackSeq.
+      final legacyStateChange =
+          changed &&
+          snap.matchNumber == null &&
+          snap.lastAckPlayerId == null &&
+          snap.lastAckSeq == null;
+      final matchingError =
+          snap.errorMessage != null &&
+          (snap.lastErrorSeq == null || snap.lastErrorSeq == _pendingSeq);
+
+      if (!snap.connected ||
+          !snap.gameStarted ||
+          snap.roomClosed ||
+          sessionChanged ||
+          matchChanged ||
+          matchEnded ||
+          matchingAck ||
+          legacyStateChange ||
+          matchingError) {
+        _finishMove();
+      }
+    }
+    if (snap.roomClosed) {
+      _cancelReconnectLoop();
+      state = state.copyWith(
+        snapshot: snap,
+        diagnostics: snap.diagnostics,
+        reconnectPhase: ReconnectPhase.idle,
+        localError: snap.errorMessage ?? 'Host ended the room.',
+      );
+      return;
+    }
+    if (snap.connected && state.reconnectPhase != ReconnectPhase.idle) {
+      _cancelReconnectLoop();
+      state = state.copyWith(
+        snapshot: snap,
+        diagnostics: snap.diagnostics,
+        reconnectPhase: ReconnectPhase.idle,
+        clearError: true,
+      );
+      return;
+    }
+
+    final shouldAutoRecover =
+        !snap.connected &&
+        !snap.roomClosed &&
+        !state.isHost &&
+        !_intentionalLeave &&
+        !_reconnectInFlight &&
+        state.reconnectPhase == ReconnectPhase.idle &&
+        snap.sessionId.isNotEmpty &&
+        snap.playerId.isNotEmpty &&
+        (snap.reconnectToken?.isNotEmpty ?? false);
+
     state = state.copyWith(
       snapshot: snap,
       diagnostics: snap.diagnostics,
-      clearError: changed,
+      reconnectPhase: shouldAutoRecover
+          ? ReconnectPhase.reconnecting
+          : state.reconnectPhase,
+      clearError: changed || shouldAutoRecover,
     );
+
+    if (shouldAutoRecover) {
+      _startAutoReconnect();
+    }
   }
 
   BluffSessionAuthority? _authority;
@@ -192,17 +338,193 @@ class SessionController extends Notifier<SessionUiState> {
 
   @override
   SessionUiState build() {
+    final lifecycle = AppLifecycleListener(
+      onStateChange: (appState) =>
+          setAppBackgrounded(appState != AppLifecycleState.resumed),
+    );
     ref.onDispose(() {
+      lifecycle.dispose();
       _generation++;
+      _cancelReconnectLoop();
       unawaited(_cleanup());
       _pending.dispose();
     });
     return const SessionUiState();
   }
 
+  /// Suspends automatic reconnect retries while backgrounded and triggers an
+  /// immediate recovery attempt on resume if unexpectedly disconnected.
+  void setAppBackgrounded(bool backgrounded) {
+    if (_isBackgrounded == backgrounded) return;
+    _isBackgrounded = backgrounded;
+    if (backgrounded) {
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _recoveryClock?.stop();
+      return;
+    }
+    final client = _client;
+    if (client == null ||
+        state.isHost ||
+        _intentionalLeave ||
+        _reconnectInFlight ||
+        client.currentSnapshot.connected) {
+      return;
+    }
+    if (state.reconnectPhase == ReconnectPhase.reconnecting) {
+      (_recoveryClock ??= Stopwatch()).start();
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      unawaited(_runReconnectAttempt());
+    }
+  }
+
+  void _cancelReconnectLoop() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _recoveryClock?.stop();
+    _recoveryClock = null;
+    _reconnectAttempt = 0;
+  }
+
+  void _startAutoReconnect() {
+    if (_isBackgrounded) {
+      _reconnectAttempt = 0;
+      return;
+    }
+    _reconnectTimer?.cancel();
+    _recoveryClock = Stopwatch()..start();
+    _reconnectAttempt = 0;
+    _reconnectTimer = Timer(
+      _backoffDelays.first,
+      () => unawaited(_runReconnectAttempt()),
+    );
+  }
+
+  Future<void> _runReconnectAttempt() async {
+    _reconnectTimer = null;
+    final client = _client;
+    final generation = _generation;
+    if (client == null ||
+        state.isHost ||
+        _intentionalLeave ||
+        _isBackgrounded ||
+        _reconnectInFlight ||
+        client.currentSnapshot.connected) {
+      return;
+    }
+    final snap = client.currentSnapshot;
+    if (snap.sessionId.isEmpty ||
+        snap.playerId.isEmpty ||
+        (snap.reconnectToken?.isEmpty ?? true)) {
+      _cancelReconnectLoop();
+      state = state.copyWith(reconnectPhase: ReconnectPhase.exhausted);
+      return;
+    }
+
+    final clock = _recoveryClock ??= Stopwatch()..start();
+    final remaining = _recoveryBudget - clock.elapsed;
+    if (remaining <= Duration.zero) {
+      _cancelReconnectLoop();
+      state = state.copyWith(
+        reconnectPhase: ReconnectPhase.exhausted,
+        localError: 'Could not reconnect to host.',
+      );
+      return;
+    }
+
+    _reconnectInFlight = true;
+    try {
+      final attemptTimeout = remaining < const Duration(seconds: 5)
+          ? remaining
+          : const Duration(seconds: 5);
+      final factory = _reconnectTransportFactory;
+      final overrideTransport = factory != null ? await factory() : null;
+      if (generation != _generation ||
+          !identical(client, _client) ||
+          _intentionalLeave) {
+        await overrideTransport?.close();
+        return;
+      }
+      await client.connect(
+        transport: overrideTransport,
+        timeout: attemptTimeout,
+      );
+      if (generation != _generation ||
+          !identical(client, _client) ||
+          _intentionalLeave) {
+        return;
+      }
+      _cancelReconnectLoop();
+      state = state.copyWith(
+        isBusy: false,
+        snapshot: client.currentSnapshot,
+        reconnectPhase: ReconnectPhase.idle,
+        clearError: true,
+      );
+    } on PermanentJoinException catch (e) {
+      if (generation != _generation ||
+          !identical(client, _client) ||
+          _intentionalLeave) {
+        return;
+      }
+      _cancelReconnectLoop();
+      state = state.copyWith(
+        isBusy: false,
+        reconnectPhase: ReconnectPhase.exhausted,
+        localError: e.message,
+      );
+    } on RoomMismatchException catch (e) {
+      if (generation != _generation ||
+          !identical(client, _client) ||
+          _intentionalLeave) {
+        return;
+      }
+      _cancelReconnectLoop();
+      state = state.copyWith(
+        isBusy: false,
+        reconnectPhase: ReconnectPhase.exhausted,
+        localError: e.toString(),
+      );
+    } on Object {
+      if (generation != _generation ||
+          !identical(client, _client) ||
+          _intentionalLeave) {
+        return;
+      }
+      _reconnectAttempt++;
+      final left = _recoveryBudget - clock.elapsed;
+      if (_reconnectAttempt >= _backoffDelays.length || left <= Duration.zero) {
+        _cancelReconnectLoop();
+        state = state.copyWith(
+          isBusy: false,
+          reconnectPhase: ReconnectPhase.exhausted,
+          localError: 'Could not reconnect to host.',
+        );
+        return;
+      }
+      final delay = _backoffDelays[_reconnectAttempt];
+      if (delay >= left) {
+        _cancelReconnectLoop();
+        state = state.copyWith(
+          isBusy: false,
+          reconnectPhase: ReconnectPhase.exhausted,
+          localError: 'Could not reconnect to host.',
+        );
+        return;
+      }
+      if (!_isBackgrounded) {
+        _reconnectTimer = Timer(delay, () => unawaited(_runReconnectAttempt()));
+      }
+    } finally {
+      _reconnectInFlight = false;
+    }
+  }
+
   /// Starts hosting a new session and connects the host's own loopback client.
   Future<void> startHosting({String hostName = 'Host'}) async {
     final generation = ++_generation;
+    _intentionalLeave = false;
     await _cleanup();
     if (generation != _generation) return;
     state = const SessionUiState(isHost: true, isBusy: true);
@@ -215,12 +537,14 @@ class SessionController extends Notifier<SessionUiState> {
         authority = await BluffSessionAuthority.start(
           port: defaultRoomPort,
           hostName: hostName,
+          latencySink: latencyDiagnostics,
         );
       } on SocketException {
         if (generation != _generation) return;
         authority = await BluffSessionAuthority.start(
           port: 0,
           hostName: hostName,
+          latencySink: latencyDiagnostics,
         );
       }
       if (generation != _generation) {
@@ -245,6 +569,8 @@ class SessionController extends Notifier<SessionUiState> {
       final client = BluffSessionClient(
         playerName: hostName,
         joinCode: authority.joinCode,
+        isHost: true,
+        latencySink: latencyDiagnostics,
       );
       _client = client;
       _clientSub = client.snapshots.listen((snap) => _receive(client, snap));
@@ -310,10 +636,15 @@ class SessionController extends Notifier<SessionUiState> {
     required String joinCode,
     int port = defaultRoomPort,
     List<String> fallbackIps = const <String>[],
+    @visibleForTesting GameTransport? transport,
+    @visibleForTesting
+    Future<GameTransport> Function()? reconnectTransportFactory,
   }) async {
     final generation = ++_generation;
+    _intentionalLeave = false;
     await _cleanup();
     if (generation != _generation) return false;
+    _reconnectTransportFactory = reconnectTransportFactory;
     state = SessionUiState(isHost: false, isBusy: true, port: port);
 
     if (hostIp.isEmpty) {
@@ -395,11 +726,13 @@ class SessionController extends Notifier<SessionUiState> {
           joinCode: joinCode,
           host: candidateIp,
           port: port,
+          latencySink: latencyDiagnostics,
         );
         _client = client;
         _clientSub = client.snapshots.listen((snap) => _receive(client, snap));
 
         await client.connect(
+          transport: transport,
           expectedSessionId: expectedSessionId,
           timeout: hasFallback && remaining > probeLimit
               ? probeLimit
@@ -419,7 +752,7 @@ class SessionController extends Notifier<SessionUiState> {
         lastDiag = _client?.currentSnapshot.diagnostics ?? lastDiag;
         await _cleanup();
         if (generation != _generation) return false;
-        if (e is StateError) break;
+        if (e is StateError || e is PermanentJoinException) break;
         if (e is RoomMismatchException) wrongRoom = true;
         if (i == 0 && gateway != null) {
           final ip = await gateway;
@@ -430,9 +763,13 @@ class SessionController extends Notifier<SessionUiState> {
     }
 
     final String message;
-    if (wrongRoom && lastError is! StateError) {
+    if (wrongRoom &&
+        lastError is! StateError &&
+        lastError is! PermanentJoinException) {
       message = const RoomMismatchException().toString();
     } else if (lastError is StateError) {
+      message = lastError.message;
+    } else if (lastError is PermanentJoinException) {
       message = lastError.message;
     } else {
       message = 'Could not reach the host. Check that both phones are on the same Wi-Fi or hotspot. Try scanning a fresh QR or switch to the host’s hotspot.';
@@ -449,19 +786,58 @@ class SessionController extends Notifier<SessionUiState> {
   /// Attempts to reconnect using the stored `playerId` & `reconnectToken`.
   Future<void> reconnect() async {
     final client = _client;
-    if (client == null || state.isBusy) return;
-    state = state.copyWith(isBusy: true, clearError: true);
+    final generation = _generation;
+    if (client == null ||
+        state.isBusy ||
+        _reconnectInFlight ||
+        _intentionalLeave ||
+        client.currentSnapshot.connected) {
+      return;
+    }
+    _cancelReconnectLoop();
+    _reconnectInFlight = true;
+    state = state.copyWith(
+      isBusy: true,
+      reconnectPhase: ReconnectPhase.reconnecting,
+      clearError: true,
+    );
     try {
-      await client.connect(timeout: const Duration(seconds: 8));
-      if (!identical(client, _client)) return;
+      final factory = _reconnectTransportFactory;
+      final overrideTransport = factory != null ? await factory() : null;
+      if (generation != _generation ||
+          !identical(client, _client) ||
+          _intentionalLeave) {
+        await overrideTransport?.close();
+        return;
+      }
+      await client.connect(
+        transport: overrideTransport,
+        timeout: const Duration(seconds: 8),
+      );
+      if (generation != _generation ||
+          !identical(client, _client) ||
+          _intentionalLeave) {
+        return;
+      }
       state = state.copyWith(
         isBusy: false,
         snapshot: client.currentSnapshot,
+        reconnectPhase: ReconnectPhase.idle,
         clearError: true,
       );
     } on Object catch (e) {
-      if (!identical(client, _client)) return;
-      state = state.copyWith(isBusy: false, localError: 'Reconnect failed: $e');
+      if (generation != _generation ||
+          !identical(client, _client) ||
+          _intentionalLeave) {
+        return;
+      }
+      state = state.copyWith(
+        isBusy: false,
+        reconnectPhase: ReconnectPhase.exhausted,
+        localError: 'Reconnect failed: $e',
+      );
+    } finally {
+      _reconnectInFlight = false;
     }
   }
 
@@ -507,21 +883,48 @@ class SessionController extends Notifier<SessionUiState> {
       return;
     }
     if (state.localError != null) state = state.copyWith(clearError: true);
-    _pending.value = action;
-    _moveTimeout = Timer(const Duration(seconds: 8), () {
-      _finishMove();
-      state = state.copyWith(
-        localError: 'No confirmation yet. Check the table before trying again.',
-      );
-    });
+    int? assignedSeq;
     try {
-      await client.sendAction(action);
+      await client.sendAction(
+        action,
+        onAssignedSeq: (seq) {
+          assignedSeq = seq;
+          final snap = client.currentSnapshot;
+          _pendingSeq = seq;
+          _pendingSessionId = snap.sessionId;
+          _pendingPlayerId = snap.playerId;
+          _pendingMatchNumber = snap.matchNumber;
+          _pending.value = action;
+          _moveTimeout = Timer(const Duration(seconds: 8), () {
+            if (!identical(client, _client) || _pendingSeq != seq) return;
+            _finishMove();
+            latencyDiagnostics.recordActionTimeout();
+            state = state.copyWith(
+              localError:
+                  'No confirmation yet. Check the table before trying again.',
+            );
+          });
+        },
+      );
     } on Object catch (e) {
-      if (!identical(client, _client) || !identical(_pending.value, action)) {
+      if (!identical(client, _client) ||
+          assignedSeq == null ||
+          _pendingSeq != assignedSeq) {
         return;
       }
       _finishMove();
       state = state.copyWith(localError: '$e');
+    }
+  }
+
+  /// Runs [count] sequential application-level ping probes when diagnostics
+  /// are enabled.
+  Future<void> runPingProbe({int count = 20}) async {
+    final client = _client;
+    if (client == null || !latencyDiagnostics.enabled) return;
+    for (var i = 0; i < count; i++) {
+      if (!identical(client, _client) || !latencyDiagnostics.enabled) break;
+      await client.sendPing();
     }
   }
 
@@ -534,6 +937,27 @@ class SessionController extends Notifier<SessionUiState> {
   /// Leaves the lobby or cancels hosting.
   Future<void> leaveOrCancel() async {
     final generation = ++_generation;
+    _intentionalLeave = true;
+    await _cleanup();
+    if (generation != _generation) return;
+    state = const SessionUiState();
+  }
+
+  /// Returns the authoritative room to the lobby between matches (Host only).
+  void returnToLobby() {
+    _finishMove();
+    _authority?.returnToLobby();
+  }
+
+  /// Gracefully notifies guests and closes the hosted room (Host only).
+  Future<void> endRoom() async {
+    final generation = ++_generation;
+    _intentionalLeave = true;
+    _finishMove();
+    _cancelReconnectLoop();
+    final authority = _authority;
+    _authority = null;
+    await authority?.endRoom();
     await _cleanup();
     if (generation != _generation) return;
     state = const SessionUiState();
@@ -541,6 +965,9 @@ class SessionController extends Notifier<SessionUiState> {
 
   Future<void> _cleanup() async {
     _finishMove();
+    _cancelReconnectLoop();
+    _reconnectInFlight = false;
+    _reconnectTransportFactory = null;
     // Detach synchronously so a newer room cannot be closed by an older exit.
     _search?.cancel();
     _search = null;

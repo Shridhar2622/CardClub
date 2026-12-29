@@ -1,10 +1,10 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_models/shared_models.dart';
 
@@ -23,7 +23,7 @@ Future<Uint8List> render(
     final src = back
         ? Rect.fromLTWH(20 + i * pitch, 218.0 - offset, pitch - 6, 277)
         : CardSpriteAtlas.sourceRectForRank(Rank.values[i])
-              .shift(Offset(0, CardSpriteAtlas.cropTop - offset.toDouble()));
+              .shift(Offset(0, 208.0 - offset.toDouble()));
     canvas.drawImageRect(
       sheet,
       src,
@@ -49,14 +49,14 @@ void main() {
       await tester.runAsync(() async {
         await atlas.preloadAll();
         for (final suit in <Suit?>[...Suit.values, null]) {
-          final path = suit == null
-              ? 'Sprite-Images/card_back.png'
-              : CardSpriteAtlas.assetPathForSuit(suit);
+          final sourcePath = suit == null
+              ? 'assets_source/cards/card_back.png'
+              : 'assets_source/cards/${suit.name.substring(0, suit.name.length - 1)}.png';
           final sheet = suit == null
               ? atlas.cachedBack!
               : atlas.getCached(suit)!;
           final codec = await ui.instantiateImageCodec(
-            Uint8List.sublistView(await rootBundle.load(path)),
+            await File(sourcePath).readAsBytes(),
           );
           final original = (await codec.getNextFrame()).image;
           codec.dispose();
@@ -69,23 +69,22 @@ void main() {
               Uint8List.sublistView(raw, start, start + cropped.length),
             ),
             isTrue,
-            reason: path,
+            reason: sourcePath,
           );
           for (final width in [42, 120]) {
             final before = await render(original, suit == null, width, 0);
-            final after = await render(
-              sheet,
-              suit == null,
-              width,
-              CardSpriteAtlas.cropTop,
-            );
+            final after = await render(sheet, suit == null, width, 208);
             // A different texture origin can round a filtered channel by one.
             var maximum = 0;
             for (var j = 0; j < before.length; j++) {
               final delta = (before[j] - after[j]).abs();
               if (delta > maximum) maximum = delta;
             }
-            expect(maximum, lessThanOrEqualTo(1), reason: '$path at $width');
+            expect(
+              maximum,
+              lessThanOrEqualTo(1),
+              reason: '$sourcePath at $width',
+            );
           }
           original.dispose();
         }

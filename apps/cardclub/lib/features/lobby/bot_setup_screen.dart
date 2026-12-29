@@ -81,9 +81,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
 
     unawaited(
       Navigator.of(context).pushReplacement(
-        BluffRoute(
-          builder: (_) => const BluffGameScreen(isBotMode: true),
-        ),
+        BluffRoute(builder: (_) => const BluffGameScreen(isBotMode: true)),
       ),
     );
   }
@@ -92,9 +90,7 @@ class _BotSetupScreenState extends ConsumerState<BotSetupScreen> {
     ref.read(botMatchProvider.notifier).loadDebugScenario(scenario);
     unawaited(
       Navigator.of(context).pushReplacement(
-        BluffRoute(
-          builder: (_) => const BluffGameScreen(isBotMode: true),
-        ),
+        BluffRoute(builder: (_) => const BluffGameScreen(isBotMode: true)),
       ),
     );
   }

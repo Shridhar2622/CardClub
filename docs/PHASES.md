@@ -3,6 +3,10 @@
 - **Current Phase:** Phase 3 — Bluff Game UI & Multiplayer Integration
 - **Current Status:** Awaiting sign-off. Steps L.4 through L.6 are ready for manual review. Step L.3 gameplay cues and full declaration picker passed local checks and launched on the realme. User will verify connections. Cold deals and Step G memory validation remain open. Step F automated checks and scripted realme–emulator match and rematch passed. Manual QR and two-phone verification pending.
 
+Steps L.16b and L.16c passed local recovery and action confirmation checks. ARM64 test release built. Two-phone verification remains pending.
+
+FEEL.4D placement passed local checks. Physical visual and audio review pending.
+
 ## Phase Tracker
 
 | Phase | Name | Goal | Exit Criteria | Status |

@@ -290,12 +290,7 @@ class BluffState {
       playerIds: playerIds,
       direction: direction,
       players: playerIds
-          .map(
-            (id) => BluffPlayerSummary(
-              playerId: id,
-              cardCount: hands[id]?.length ?? 0,
-            ),
-          )
+          .map((id) => BluffPlayerSummary(playerId: id))
           .toList(growable: false),
       currentTurnPlayerId: currentTurnPlayerId,
       isOpeningPlay: isOpeningPlay,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cardclub/features/bluff/card_formatters.dart';
@@ -22,7 +23,10 @@ class HandView extends StatefulWidget {
     required this.onChallenge,
     this.pendingMove,
     this.connected = true,
+    this.showLatestClaim = false,
     this.playerNames = const <String, String>{},
+    this.sessionId = 'local',
+    this.matchNumber = 1,
   });
 
   /// Private projection for the current viewer.
@@ -39,6 +43,12 @@ class HandView extends StatefulWidget {
 
   final ValueListenable<BluffAction?>? pendingMove;
   final bool connected;
+  final String sessionId;
+  final int matchNumber;
+
+  /// Whether to show the latest-claim line near Challenge (hidden when the
+  /// central Master Table declaration is already visible).
+  final bool showLatestClaim;
 
   /// Optional display-name lookup keyed by player ID.
   final Map<String, String> playerNames;
@@ -48,33 +58,157 @@ class HandView extends StatefulWidget {
 }
 
 class _HandViewState extends State<HandView> {
+  static const Duration _pendingSpinnerDelay = Duration(milliseconds: 180);
+
   final Set<String> _selectedCardIds = <String>{};
+  final List<Rank> _selectedRankOrder = <Rank>[];
   bool _grouped = true;
   int _sortRequest = 0;
   int _deal = 0;
-  Rank? _selectedEmptyPileRank;
+  Rank? _manualEmptyPileRank;
+  bool _revealDismissed = false;
+  Timer? _pendingTimer;
+  BluffAction? _observedPending;
+  bool _showPendingSpinner = false;
+  int _pendingToken = 0;
   bool get _blocked => !widget.connected || widget.pendingMove?.value != null;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.pendingMove?.addListener(_syncPendingFeedback);
+    _syncPendingFeedback(notify: false);
+  }
+
+  @override
+  void dispose() {
+    widget.pendingMove?.removeListener(_syncPendingFeedback);
+    _pendingTimer?.cancel();
+    _pendingTimer = null;
+    _pendingToken++;
+    super.dispose();
+  }
+
+  void _clearPendingFeedback({bool notify = true}) {
+    _pendingTimer?.cancel();
+    _pendingTimer = null;
+    _pendingToken++;
+    _observedPending = null;
+    if (_showPendingSpinner) {
+      if (notify && mounted) {
+        setState(() => _showPendingSpinner = false);
+      } else {
+        _showPendingSpinner = false;
+      }
+    }
+  }
+
+  void _syncPendingFeedback({bool notify = true}) {
+    final pending = widget.connected ? widget.pendingMove?.value : null;
+    if (pending == null) {
+      _clearPendingFeedback(notify: notify);
+      return;
+    }
+    if (identical(pending, _observedPending)) return;
+    _pendingTimer?.cancel();
+    _pendingToken++;
+    final token = _pendingToken;
+    _observedPending = pending;
+    if (_showPendingSpinner) {
+      if (notify && mounted) {
+        setState(() => _showPendingSpinner = false);
+      } else {
+        _showPendingSpinner = false;
+      }
+    }
+    _pendingTimer = Timer(_pendingSpinnerDelay, () {
+      if (!mounted ||
+          token != _pendingToken ||
+          !widget.connected ||
+          !identical(widget.pendingMove?.value, pending)) {
+        return;
+      }
+      setState(() => _showPendingSpinner = true);
+    });
+  }
+
+  void _pruneRankOrder(List<PlayingCard> hand) {
+    if (_selectedCardIds.isEmpty) {
+      _selectedRankOrder.clear();
+      return;
+    }
+    final activeRanks = <Rank>{};
+    for (final card in hand) {
+      if (_selectedCardIds.contains(card.cardId)) {
+        activeRanks.add(card.rank);
+      }
+    }
+    _selectedRankOrder.removeWhere((r) => !activeRanks.contains(r));
+  }
 
   @override
   void didUpdateWidget(covariant HandView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.playerView.publicView.isOpeningPlay &&
-        widget.playerView.publicView.isOpeningPlay) {
+    if (oldWidget.pendingMove != widget.pendingMove) {
+      oldWidget.pendingMove?.removeListener(_syncPendingFeedback);
+      widget.pendingMove?.addListener(_syncPendingFeedback);
+      _clearPendingFeedback(notify: false);
+      _syncPendingFeedback(notify: false);
+    }
+    if ((!oldWidget.playerView.publicView.isOpeningPlay &&
+            widget.playerView.publicView.isOpeningPlay) ||
+        (oldWidget.playerView.publicView.winnerPlayerId != null &&
+            widget.playerView.publicView.winnerPlayerId == null)) {
       _deal++;
       _selectedCardIds.clear();
-      _selectedEmptyPileRank = null;
+      _selectedRankOrder.clear();
+      _manualEmptyPileRank = null;
+      _clearPendingFeedback(notify: false);
     }
+    final hadSelection = _selectedCardIds.isNotEmpty;
     final validIds = widget.playerView.hand.map((c) => c.cardId).toSet();
     _selectedCardIds.removeWhere((id) => !validIds.contains(id));
+    _pruneRankOrder(widget.playerView.hand);
+    if (hadSelection && _selectedCardIds.isEmpty) {
+      _manualEmptyPileRank = null;
+    }
 
     if (oldWidget.playerView.playerId != widget.playerView.playerId ||
         widget.playerView.publicView.pileCount > 0) {
-      _selectedEmptyPileRank = null;
+      _manualEmptyPileRank = null;
     }
     if (oldWidget.playerView.playerId != widget.playerView.playerId) {
       _selectedCardIds.clear();
+      _selectedRankOrder.clear();
+      _revealDismissed = false;
+      _clearPendingFeedback(notify: false);
+    }
+    if (!widget.connected && oldWidget.connected) {
+      _clearPendingFeedback(notify: false);
+    } else if (widget.connected && !oldWidget.connected) {
+      _syncPendingFeedback(notify: false);
+    }
+    final hadReveal = oldWidget.playerView.lastChallengeReveal != null;
+    final hasReveal = widget.playerView.lastChallengeReveal != null;
+    final newChallengeResolved =
+        oldWidget.playerView.publicView.pileCount > 0 &&
+        widget.playerView.publicView.pileCount == 0 &&
+        hasReveal;
+    final differentReveal =
+        hadReveal &&
+        hasReveal &&
+        _revealSignature(oldWidget.playerView.lastChallengeReveal!) !=
+            _revealSignature(widget.playerView.lastChallengeReveal!);
+    if (!hasReveal ||
+        (!hadReveal && hasReveal) ||
+        newChallengeResolved ||
+        differentReveal) {
+      _revealDismissed = false;
     }
   }
+
+  static String _revealSignature(BluffChallengeReveal r) =>
+      '${r.challengerId}:${r.challengedPlayerId}:${r.declaredRank.name}:${r.wasBluff}:${r.pileSizeCollected}:${r.revealedCards.map((c) => c.cardId).join(",")}';
 
   @override
   Widget build(BuildContext context) {
@@ -84,9 +218,15 @@ class _HandViewState extends State<HandView> {
         pub.winnerPlayerId == null &&
         (pub.isOpeningPlay || pub.currentTurnPlayerId == pv.playerId);
     final isActivePile = pub.pileCount > 0;
+    final autoRank =
+        (!isActivePile &&
+            _manualEmptyPileRank == null &&
+            _selectedRankOrder.isNotEmpty)
+        ? _selectedRankOrder.first
+        : null;
     final effectiveRank = isActivePile
         ? pub.declaredRank
-        : _selectedEmptyPileRank;
+        : (_manualEmptyPileRank ?? autoRank);
 
     final canPlay =
         isMyTurn &&
@@ -135,15 +275,27 @@ class _HandViewState extends State<HandView> {
                         ),
                       ],
                     ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4, bottom: 2),
+                      child: Text(
+                        'Your cards: ${pv.hand.length}',
+                        style: const TextStyle(
+                          color: Color(0xFFA1A1AA),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
                     if (pv.lastChallengeReveal != null &&
                         pub.lastChallengeSummary != null &&
-                        !isActivePile) ...<Widget>[
+                        !isActivePile &&
+                        !_revealDismissed) ...<Widget>[
                       const SizedBox(height: 8),
                       _buildPrivateChallengeReveal(pv.lastChallengeReveal!),
                     ],
                     _buildHandCards(pv.hand),
                     if (!isActivePile) ...[
-                      _buildDeclarationPicker(pv.hand),
+                      _buildDeclarationPicker(effectiveRank),
                       const SizedBox(height: 4),
                     ],
                   ],
@@ -237,15 +389,38 @@ class _HandViewState extends State<HandView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            reveal.wasBluff
-                ? 'Private Reveal — $challengedName was BLUFFING!'
-                : 'Private Reveal — $challengedName was TRUTHFUL',
-            style: const TextStyle(
-              color: kCardClubGreen,
-              fontWeight: FontWeight.w700,
-              fontSize: 12,
-            ),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  reveal.wasBluff
+                      ? 'Private Reveal — $challengedName was BLUFFING!'
+                      : 'Private Reveal — $challengedName was TRUTHFUL',
+                  style: const TextStyle(
+                    color: kCardClubGreen,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              Tooltip(
+                message: 'Dismiss',
+                child: InkWell(
+                  key: const ValueKey('dismissPrivateReveal'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => setState(() => _revealDismissed = true),
+                  child: const Padding(
+                    padding: EdgeInsets.all(2),
+                    child: Icon(
+                      Icons.close,
+                      size: 16,
+                      color: Colors.white60,
+                      semanticLabel: 'Dismiss reveal',
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -286,6 +461,8 @@ class _HandViewState extends State<HandView> {
     return CurvedHandSurface(
       key: ValueKey((widget.playerView.playerId, _deal)),
       playerView: widget.playerView,
+      sessionId: widget.sessionId,
+      matchNumber: widget.matchNumber,
       grouped: _grouped,
       sortRequest: _sortRequest,
       hand: hand,
@@ -293,33 +470,35 @@ class _HandViewState extends State<HandView> {
       onSelectionChanged: (nextSelected) {
         if (_blocked) return;
         setState(() {
+          final wasNonEmpty = _selectedCardIds.isNotEmpty;
+          final addedIds = nextSelected.difference(_selectedCardIds);
           _selectedCardIds
             ..clear()
             ..addAll(nextSelected);
+          _pruneRankOrder(hand);
+          if (addedIds.isNotEmpty) {
+            for (final card in hand) {
+              if (addedIds.contains(card.cardId) &&
+                  !_selectedRankOrder.contains(card.rank)) {
+                _selectedRankOrder.add(card.rank);
+              }
+            }
+          }
+          if (wasNonEmpty && _selectedCardIds.isEmpty) {
+            _manualEmptyPileRank = null;
+          }
         });
       },
     );
   }
 
-  Widget _buildDeclarationPicker(List<PlayingCard> hand) {
-    final held = hand.map((card) => card.rank).toSet();
+  Widget _buildDeclarationPicker(Rank? effectiveRank) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Row(
-          children: [
-            Text(
-              'Declare rank',
-              style: TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-            Spacer(),
-            Icon(Icons.circle, size: 6, color: kCardClubGreen),
-            SizedBox(width: 5),
-            Text(
-              'In hand',
-              style: TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-          ],
+        const Text(
+          'Declare rank',
+          style: TextStyle(color: Colors.white70, fontSize: 12),
         ),
         const SizedBox(height: 6),
         LayoutBuilder(
@@ -337,7 +516,7 @@ class _HandViewState extends State<HandView> {
               runSpacing: gap,
               children: [
                 for (final rank in Rank.values)
-                  _rankChoice(rank, held.contains(rank), width),
+                  _rankChoice(rank, effectiveRank, width),
               ],
             );
           },
@@ -346,49 +525,32 @@ class _HandViewState extends State<HandView> {
     );
   }
 
-  Widget _rankChoice(Rank rank, bool inHand, double width) {
-    final selected = rank == _selectedEmptyPileRank;
-    final ink = selected
-        ? Colors.black
-        : inHand
-        ? kCardClubGreen
-        : Colors.white70;
+  Widget _rankChoice(Rank rank, Rank? effectiveRank, double width) {
+    final selected = rank == effectiveRank;
+    final ink = selected ? Colors.black : Colors.white70;
     return Semantics(
       key: ValueKey('declare_${rank.name}'),
       button: true,
       selected: selected,
-      label: '${rank.name}, ${inHand ? "in hand" : "not in hand"}',
+      label: rank.name,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
-          if (!_blocked) setState(() => _selectedEmptyPileRank = rank);
+          if (!_blocked) setState(() => _manualEmptyPileRank = rank);
         },
         child: Container(
           width: width,
           height: 44,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(9),
-            color: selected
-                ? kCardClubGreen
-                : inHand
-                ? const Color(0xff09291c)
-                : const Color(0xff151515),
+            color: selected ? kCardClubGreen : const Color(0xff151515),
           ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              ExcludeSemantics(
-                child: Text(
-                  rankShortLabel(rank),
-                  style: TextStyle(color: ink, fontWeight: FontWeight.w700),
-                ),
-              ),
-              if (inHand)
-                Positioned(
-                  bottom: 5,
-                  child: Icon(Icons.circle, size: 5, color: ink),
-                ),
-            ],
+          alignment: Alignment.center,
+          child: ExcludeSemantics(
+            child: Text(
+              rankShortLabel(rank),
+              style: TextStyle(color: ink, fontWeight: FontWeight.w700),
+            ),
           ),
         ),
       ),
@@ -415,7 +577,7 @@ class _HandViewState extends State<HandView> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (claim != null)
+          if (widget.showLatestClaim && claim != null)
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -475,6 +637,13 @@ class _HandViewState extends State<HandView> {
     required bool canChallenge,
     required Rank? effectiveRank,
   }) {
+    final isPendingPass = pending is PassAction;
+    final isPendingPlay = pending is PlayCardsAction;
+    final isPendingChallenge = pending is ChallengeAction;
+    final showPassSpinner = isPendingPass && _showPendingSpinner;
+    final showPlaySpinner = isPendingPlay && _showPendingSpinner;
+    final showChallengeSpinner = isPendingChallenge && _showPendingSpinner;
+
     return Row(
       children: <Widget>[
         Expanded(
@@ -486,13 +655,19 @@ class _HandViewState extends State<HandView> {
                 : null,
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
-              disabledForegroundColor: Colors.white24,
+              disabledForegroundColor: isPendingPass
+                  ? Colors.white70
+                  : Colors.white24,
               side: BorderSide(
-                color: canPass ? Colors.white38 : const Color(0xFF222222),
+                color: canPass
+                    ? Colors.white38
+                    : (isPendingPass
+                          ? Colors.white60
+                          : const Color(0xFF222222)),
               ),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
-            child: pending is PassAction ? _sending : const Text('Pass'),
+            child: _pendingButtonChild(const Text('Pass'), showPassSpinner),
           ),
         ),
         const SizedBox(width: 8),
@@ -505,7 +680,8 @@ class _HandViewState extends State<HandView> {
                     // Multiplayer removes accepted cards in didUpdateWidget.
                     if (widget.pendingMove == null) {
                       _selectedCardIds.clear();
-                      _selectedEmptyPileRank = null;
+                      _selectedRankOrder.clear();
+                      _manualEmptyPileRank = null;
                     }
                     widget.onPlay(ids, effectiveRank);
                   }
@@ -513,18 +689,23 @@ class _HandViewState extends State<HandView> {
             style: ElevatedButton.styleFrom(
               backgroundColor: kCardClubGreen,
               foregroundColor: Colors.black,
-              disabledBackgroundColor: const Color(0xFF18241C),
-              disabledForegroundColor: Colors.white24,
+              disabledBackgroundColor: isPendingPlay
+                  ? kCardClubGreen.withValues(alpha: 0.72)
+                  : const Color(0xFF18241C),
+              disabledForegroundColor: isPendingPlay
+                  ? Colors.black87
+                  : Colors.white24,
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
-            child: pending is PlayCardsAction
-                ? _sending
-                : Text(
-                    _selectedCardIds.isEmpty
-                        ? 'Play'
-                        : 'Play ${_selectedCardIds.length}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
+            child: _pendingButtonChild(
+              Text(
+                _selectedCardIds.isEmpty
+                    ? 'Play'
+                    : 'Play ${_selectedCardIds.length}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              showPlaySpinner,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -537,17 +718,37 @@ class _HandViewState extends State<HandView> {
                 : null,
             style: OutlinedButton.styleFrom(
               foregroundColor: tableGold,
-              disabledForegroundColor: Colors.white24,
+              disabledForegroundColor: isPendingChallenge
+                  ? tableGold.withValues(alpha: 0.8)
+                  : Colors.white24,
               side: BorderSide(
-                color: canChallenge ? tableGold : const Color(0xFF222222),
+                color: canChallenge
+                    ? tableGold
+                    : (isPendingChallenge
+                          ? tableGold.withValues(alpha: 0.8)
+                          : const Color(0xFF222222)),
               ),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
-            child: pending is ChallengeAction
-                ? _sending
-                : const Text('Challenge'),
+            child: _pendingButtonChild(
+              const Text('Challenge'),
+              showChallengeSpinner,
+            ),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _pendingButtonChild(Widget label, bool showSpinner) {
+    return Stack(
+      alignment: Alignment.center,
+      children: <Widget>[
+        ExcludeSemantics(
+          excluding: showSpinner,
+          child: Opacity(opacity: showSpinner ? 0 : 1, child: label),
+        ),
+        if (showSpinner) _sending,
       ],
     );
   }

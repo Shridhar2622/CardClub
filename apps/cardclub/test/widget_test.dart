@@ -18,7 +18,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(const ProviderScope(child: CardClubApp()));
     expect(find.text(displayName.value), findsOneWidget);
-    for (final label in ['Host Game', 'Join Game', 'Play with Bots']) {
+    for (final label in ['Host Game', 'Join Game', 'Explore Games']) {
       await tester.ensureVisible(find.text(label));
       await tester.pumpAndSettle();
       expect(find.text(label).hitTestable(), findsOneWidget);

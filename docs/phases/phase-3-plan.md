@@ -217,3 +217,18 @@ Keep rules, card order, gestures, animations, privacy, layout and network behavi
 - [x] Waiting room — share roster styling with the host screen. Keep names, host identity, connected count, waiting status, reconnect and leave actions clear.
 - [x] Reuse the dark palette, green actions and consistent spacing. Preserve navigation, name persistence, hosting, discovery, QR payloads and reconnection. Leave game configuration and gameplay untouched.
 - [x] Run local layout and state checks with a narrow viewport, open keyboard, long names, large rosters and disconnected states. Leave live connection and device testing to the user.
+
+## Step L.16b — Guest reconnection follow-up (approved)
+
+- [x] Keep guest controls blocked until a valid full match snapshot arrives. Close failed attempts and preserve ordinary lobby joins.
+- [x] Count only foreground time against the recovery budget. Verify background, interrupted handshakes, timeout, retry and missed rematch with local tests.
+
+## Step L.16c — Pending action verification
+
+- [x] Verify exact move confirmations, unacknowledged refreshes and legacy compatibility. Prepare the ARM64 release APK.
+
+- [x] Give all unselected declaration ranks the same appearance and retain selection feedback.
+
+## FEEL.4D — Continuous placement (approved)
+
+- [x] Verify actual start and end geometry, staggered pile layers, cancellation and landing audio. Keep gameplay and network behavior unchanged.

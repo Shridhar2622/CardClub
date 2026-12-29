@@ -45,32 +45,33 @@ enum TurnDirection {
   anticlockwise,
 }
 
-/// Public card-count summary for a single player.
+/// Public seat summary for a single player (remaining hand count is omitted
+/// for privacy).
 class BluffPlayerSummary {
   /// Creates a player summary.
   const BluffPlayerSummary({
     required this.playerId,
-    required this.cardCount,
+    this.cardCount,
   });
 
   /// Deserializes a [BluffPlayerSummary] from JSON.
   factory BluffPlayerSummary.fromJson(Map<String, dynamic> json) {
     return BluffPlayerSummary(
       playerId: json['playerId'] as String,
-      cardCount: (json['cardCount'] as num).toInt(),
+      cardCount: (json['cardCount'] as num?)?.toInt(),
     );
   }
 
   /// Player identifier.
   final String playerId;
 
-  /// Number of cards currently held by this player.
-  final int cardCount;
+  /// Deprecated public field, omitted (`null`) when remaining counts are private.
+  final int? cardCount;
 
   /// Serializes to JSON.
   Map<String, dynamic> toJson() => <String, dynamic>{
         'playerId': playerId,
-        'cardCount': cardCount,
+        if (cardCount != null) 'cardCount': cardCount,
       };
 }
 

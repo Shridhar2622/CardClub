@@ -152,7 +152,9 @@ Pushes a full projected snapshot to a single client. Players receive `publicView
 ```
 
 ### `action` (Client → Authority)
-Sent by a player client to request a Bluff move. Authority validates `sessionId`, `playerId`, `seq` idempotency, and `BluffEngine.apply()`.
+Sent by a player client to request a Bluff move. Authority validates `sessionId`, `playerId`, `matchNumber`, `seq` idempotency, and `BluffEngine.apply()`.
+
+- **Match isolation & legacy policy:** Updated clients (including host loopback) include `payload.matchNumber`. The authority rejects malformed (`< 1` or non-integer) or mismatched `matchNumber` values with `MALFORMED_ACTION` / `STALE_MATCH` before engine execution. Legacy clients omitting `matchNumber` are accepted only on the first match (`matchNumber <= 1`) and rejected with `STALE_MATCH` on rematches (`matchNumber > 1`).
 
 ```json
 {
@@ -162,9 +164,43 @@ Sent by a player client to request a Bluff move. Authority validates `sessionId`
   "sessionId": "sess_123456",
   "playerId": "p_1",
   "payload": {
+    "matchNumber": 1,
     "actionType": "play_cards",
     "cardIds": ["d0_hearts_ace"],
     "declaredRank": "ace"
+  }
+}
+```
+
+### `return_to_lobby` (Authority → All Clients)
+Broadcast by the Authority when the host returns the room to the lobby between matches (`gameStarted: false`). Clients clear match-specific `publicView`, `privateView`, `gameLog`, and pending actions while preserving room identity, players, and `reconnectToken`s.
+
+```json
+{
+  "v": 1,
+  "type": "return_to_lobby",
+  "seq": 7,
+  "sessionId": "sess_123456",
+  "playerId": "p_1",
+  "payload": {
+    "version": 3,
+    "matchNumber": 1
+  }
+}
+```
+
+### `room_closed` (Authority → All Clients)
+Sent by the Authority before closing transports when the host intentionally ends the room. Clients cancel automatic reconnection and pending actions.
+
+```json
+{
+  "v": 1,
+  "type": "room_closed",
+  "seq": 8,
+  "sessionId": "sess_123456",
+  "playerId": "p_1",
+  "payload": {
+    "message": "Host ended the room."
   }
 }
 ```
@@ -226,3 +262,47 @@ A connected seat may send a v1 `rename` envelope with payload `{"name":"Kai"}`.
 Validate session, bound transport, seat and sequence. Accept trimmed names of
 1–24 UTF-16 units without ASCII controls. Update only that seat and broadcast
 a versioned lobby_update. The Host suffix is derived from isHost on the client.
+
+## Phase LAT.1 — Opt-in latency diagnostics
+
+Optional additive fields and messages (fully backwards-compatible with v1 clients):
+
+- `state_update` payload may include `ackPlayerId` (String), `ackSeq` (int), and
+  `ackActionType` (`play_cards` | `pass` | `challenge`) identifying the exact client
+  action that triggered this state transition. Older clients ignore these fields.
+- `ping` (client -> authority): `{ "pingId": "..." }`. Does not advance `lastClientSeq`
+  or `stateVersion`.
+- `pong` (authority -> client): `{ "pingId": "..." }` echoed immediately with the
+  requesting client's `playerId` and `seq`. Older authorities that reject unknown types
+  with `UNKNOWN_TYPE` or ignore them do not affect gameplay sequencing.
+
+## Phase 3L.10 — Host-controlled card back designs
+
+`config_update` payload includes an additive optional string field `cardBackId`
+(default `"back_07"`). Only the host may set `cardBackId` before match start;
+it is locked for the duration of the match, re-sent on reconnect/rematch, and
+unknown or missing identifiers fall back safely to the default design.
+
+## Phase 3L.11 — Private remaining card counts
+
+`publicView.players[*].cardCount` is omitted (`null`) so opponents' remaining
+hand sizes are never transmitted over the network or exposed to spectators and
+dedicated Master Tables. Each player derives only their own remaining card count
+locally from `privateView.hand.length`. `lastPlayCount`, `declaredRank`,
+`pileCount`, and `lastChallengeSummary.pileSizeCollected` remain public.
+Outdated clients that require a non-null `cardCount` in `publicView` are
+incompatible by design.
+
+## Phase 3L.13 — Authoritative match number for diagnostics reset
+
+`state_update` payload includes an additive optional integer field `matchNumber`
+(`1` on the first successful `startGame()` in a room, incremented by `1` on each
+subsequent successful `startGame()` rematch, and omitted in pre-game/lobby states).
+
+- Failed `startGame()` attempts never increment `matchNumber`.
+- `matchNumber` remains stable across temporary disconnects, reconnect snapshots,
+  and ordinary gameplay within the same match.
+- Clients ignore stale `state_update` payloads with `matchNumber` lower than their
+  current `matchNumber`.
+- Legacy hosts that omit `matchNumber` remain compatible without crashing; reliable
+  automatic rematch detection is unavailable when connected to a legacy host.

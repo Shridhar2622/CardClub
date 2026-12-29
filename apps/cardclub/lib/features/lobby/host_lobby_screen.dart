@@ -6,8 +6,11 @@ import 'package:cardclub/features/lobby/room_layout.dart';
 
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
+import 'package:cardclub/features/feedback/cardclub_feedback.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
+import 'package:cardclub/features/lobby/game_catalog.dart';
+import 'package:cardclub/features/lobby/game_library_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,22 +22,40 @@ import 'package:qr_flutter/qr_flutter.dart';
 /// connected player list from the authority.
 class HostLobbyScreen extends ConsumerStatefulWidget {
   /// Creates the host lobby screen.
-  const HostLobbyScreen({super.key, this.hostName = 'Host'});
+  const HostLobbyScreen({
+    super.key,
+    this.hostName = 'Host',
+    this.preselectedGameId,
+  });
 
   /// Display name for the host device.
   final String hostName;
+
+  /// Optional preselected game ID when launched from a game's details page.
+  final String? preselectedGameId;
 
   @override
   ConsumerState<HostLobbyScreen> createState() => _HostLobbyScreenState();
 }
 
-class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
+class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen>
+    with WidgetsBindingObserver {
   Timer? _ipRefreshTimer;
   bool _leaving = false;
+  bool _openingConfig = false;
+  bool _routeIsCurrent = true;
+  bool _isForeground = true;
+  bool _wasPaused = false;
+  bool _refreshInFlight = false;
+
+  bool get _isActive => _routeIsCurrent && _isForeground && !_leaving;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _isForeground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     Future<void>.microtask(() {
       if (mounted && !_leaving) {
         unawaited(
@@ -44,46 +65,121 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
         );
       }
     });
-    _ipRefreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) {
-        unawaited(
-          ref.read(sessionControllerProvider.notifier).refreshHostIps(),
-        );
+    _syncIpRefreshTimer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    if (isCurrent != _routeIsCurrent) {
+      _routeIsCurrent = isCurrent;
+      _syncIpRefreshTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (foreground != _isForeground) {
+      _isForeground = foreground;
+      _syncIpRefreshTimer();
+    }
+  }
+
+  void _syncIpRefreshTimer() {
+    if (!mounted || !_isActive) {
+      if (_ipRefreshTimer != null) {
+        _ipRefreshTimer?.cancel();
+        _ipRefreshTimer = null;
+        _wasPaused = true;
       }
+      return;
+    }
+    if (_wasPaused) {
+      _wasPaused = false;
+      unawaited(_refreshIpsOnce());
+    }
+    _ipRefreshTimer ??= Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!mounted || !_isActive) return;
+      unawaited(_refreshIpsOnce());
     });
+  }
+
+  Future<void> _refreshIpsOnce() async {
+    if (!mounted || !_isActive || _refreshInFlight) return;
+    _refreshInFlight = true;
+    try {
+      await ref.read(sessionControllerProvider.notifier).refreshHostIps();
+    } finally {
+      _refreshInFlight = false;
+    }
   }
 
   @override
   void dispose() {
+    _leaving = true;
+    WidgetsBinding.instance.removeObserver(this);
     _ipRefreshTimer?.cancel();
+    _ipRefreshTimer = null;
     super.dispose();
   }
 
   Future<void> _cancelHosting() async {
     if (_leaving) return;
     _leaving = true;
-    _ipRefreshTimer?.cancel();
+    _syncIpRefreshTimer();
     await ref.read(sessionControllerProvider.notifier).leaveOrCancel();
     if (mounted) {
       Navigator.of(context).pop();
     }
   }
 
-  void _openConfig() {
-    unawaited(
-      Navigator.of(context).push(
-        BluffRoute(
-          builder: (_) => const CreateBluffGameScreen(isMultiplayer: true),
-        ),
-      ),
-    );
+  Future<void> _openConfig() async {
+    if (_leaving || _openingConfig) return;
+    _openingConfig = true;
+    try {
+      final preselected = GameCatalog.byId(widget.preselectedGameId);
+      final Route<void> route = preselected != null
+          ? BluffRoute(
+              builder: (_) => const CreateBluffGameScreen(isMultiplayer: true),
+            )
+          : MaterialPageRoute<void>(
+              builder: (_) => const GameLibraryScreen(
+                entryContext: GameLibraryContext.multiplayer,
+              ),
+            );
+      await Navigator.of(context).push(route);
+    } finally {
+      _openingConfig = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(sessionControllerProvider);
+    ref.listen(sessionControllerProvider.select((s) => s.snapshot?.lobby), (
+      prev,
+      next,
+    ) {
+      ref
+          .read(cardClubFeedbackProvider.notifier)
+          .emitLobbyTransition(prev, next, foreground: _isForeground);
+    });
+    final session = ref.watch(
+      sessionControllerProvider.select(
+        (s) => (
+          lobby: s.snapshot?.lobby,
+          hostIps: s.hostIps,
+          selectedHostIp: s.selectedHostIp,
+          port: s.port,
+          boundAddress: s.boundAddress,
+          isBusy: s.isBusy,
+          localError: s.localError,
+        ),
+      ),
+    );
     final controller = ref.read(sessionControllerProvider.notifier);
-    final lobby = session.snapshot?.lobby;
+    final lobby = session.lobby;
     final ip = session.selectedHostIp;
 
     final qrPayload = lobby == null
@@ -190,15 +286,23 @@ class _HostLobbyScreenState extends ConsumerState<HostLobbyScreen> {
               )
             : RoomBody(
                 action: ElevatedButton(
-                  onPressed: _openConfig,
+                  onPressed: () => unawaited(_openConfig()),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: kCardClubGreen,
                     foregroundColor: Colors.black,
                     padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
-                  child: const Text(
-                    'Configure Game',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                  child: Text(
+                    GameCatalog.byId(widget.preselectedGameId) != null
+                        ? 'Configure ${GameCatalog.byId(widget.preselectedGameId)!.title}'
+                        : 'Choose Game',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
                   ),
                 ),
                 children: <Widget>[

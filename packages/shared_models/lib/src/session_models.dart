@@ -168,6 +168,9 @@ class LobbySnapshot {
 
 /// Shared Bluff game configuration broadcast from host to all clients.
 class BluffSessionConfig {
+  /// Default stable card-back design identifier.
+  static const String defaultCardBackId = 'back_07';
+
   /// Creates a session configuration.
   const BluffSessionConfig({
     this.version = 1,
@@ -176,10 +179,12 @@ class BluffSessionConfig {
     this.cardsPerPlayer = 8,
     this.direction = TurnDirection.clockwise,
     this.hostPlays = true,
+    this.cardBackId = defaultCardBackId,
   });
 
   /// Deserializes from JSON.
   factory BluffSessionConfig.fromJson(Map<String, dynamic> json) {
+    final rawBack = json['cardBackId'];
     return BluffSessionConfig(
       version: (json['version'] as num?)?.toInt() ?? 1,
       deckCount: (json['deckCount'] as num?)?.toInt() ?? 1,
@@ -189,6 +194,9 @@ class BluffSessionConfig {
         json['direction'] as String? ?? 'clockwise',
       ),
       hostPlays: json['hostPlays'] as bool? ?? true,
+      cardBackId: (rawBack is String && rawBack.isNotEmpty)
+          ? rawBack
+          : defaultCardBackId,
     );
   }
 
@@ -210,6 +218,9 @@ class BluffSessionConfig {
   /// `true` for Arrangement A (Host Plays / Mode 1), `false` for Arrangement B (Dedicated Master Table / Mode 2).
   final bool hostPlays;
 
+  /// Stable identifier for the host-selected card-back design.
+  final String cardBackId;
+
   /// Serializes to JSON.
   Map<String, dynamic> toJson() => <String, dynamic>{
         'version': version,
@@ -218,5 +229,6 @@ class BluffSessionConfig {
         'cardsPerPlayer': cardsPerPlayer,
         'direction': direction.name,
         'hostPlays': hostPlays,
+        'cardBackId': cardBackId,
       };
 }

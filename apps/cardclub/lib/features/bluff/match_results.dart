@@ -1,4 +1,5 @@
 import 'package:cardclub/features/bluff/collection_motion.dart';
+import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/table_view/table_art.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
@@ -13,6 +14,12 @@ class MatchResults extends StatelessWidget {
     required this.rematch,
     required this.leave,
     required this.network,
+    this.isHost = false,
+    this.hostName,
+    this.eligiblePlayerCount = 2,
+    this.onChangeSettings,
+    this.onChooseAnotherGame,
+    this.onEndRoom,
     required this.child,
   });
   final BluffPublicView view;
@@ -21,6 +28,12 @@ class MatchResults extends StatelessWidget {
   final VoidCallback? rematch;
   final VoidCallback leave;
   final bool network;
+  final bool isHost;
+  final String? hostName;
+  final int eligiblePlayerCount;
+  final VoidCallback? onChangeSettings;
+  final VoidCallback? onChooseAnotherGame;
+  final VoidCallback? onEndRoom;
   final Widget child;
 
   String _name(String id) => names[id] ?? id;
@@ -142,44 +155,134 @@ class MatchResults extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Text(
-                      '${stats.played[id] ?? 0} played  ·  ${stats.catches[id] ?? 0}/${stats.challenges[id] ?? 0} calls won',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
+                    Flexible(
+                      child: Text(
+                        '${stats.played[id] ?? 0} played  ·  ${stats.catches[id] ?? 0}/${stats.challenges[id] ?? 0} calls won',
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
             const SizedBox(height: 16),
-            if (network && rematch == null)
-              const Text(
-                'The host can start a rematch.',
-                style: TextStyle(color: Colors.white70),
-              ),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 12,
-              children: [
-                if (rematch != null)
-                  ElevatedButton(
-                    onPressed: rematch,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: tableGold,
-                      foregroundColor: Colors.black,
+            if (network && isHost) ...<Widget>[
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: eligiblePlayerCount >= 2 ? rematch : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kCardClubGreen,
+                    foregroundColor: Colors.black,
+                    disabledBackgroundColor: const Color(0xFF1A2A1E),
+                    disabledForegroundColor: Colors.white38,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Text('Rematch'),
                   ),
-                TextButton(
-                  onPressed: leave,
-                  child: Text(
-                    network ? 'Leave game' : 'Exit match',
-                    style: const TextStyle(color: Colors.white),
+                  child: const Text(
+                    'Play Again',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
                 ),
-              ],
-            ),
+              ),
+              if (eligiblePlayerCount < 2)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Waiting for at least 2 players.',
+                    style: TextStyle(color: Colors.amberAccent, fontSize: 12),
+                  ),
+                ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: onChangeSettings,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFF292929)),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('Change Settings'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: onChooseAnotherGame,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFF292929)),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('Choose Another Game'),
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: onEndRoom ?? leave,
+                child: const Text(
+                  'End Room',
+                  style: TextStyle(color: Color(0xFFF87171)),
+                ),
+              ),
+            ] else if (network) ...<Widget>[
+              Text(
+                'Waiting for ${hostName?.trim().isNotEmpty == true ? hostName!.trim() : 'host'}…',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: leave,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white70,
+                  side: const BorderSide(color: Color(0xFF292929)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text('Leave Room'),
+              ),
+            ] else
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                children: [
+                  if (rematch != null)
+                    ElevatedButton(
+                      onPressed: rematch,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: tableGold,
+                        foregroundColor: Colors.black,
+                      ),
+                      child: const Text('Rematch'),
+                    ),
+                  TextButton(
+                    onPressed: leave,
+                    child: const Text(
+                      'Exit match',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
       ),

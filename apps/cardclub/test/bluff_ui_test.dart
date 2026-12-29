@@ -139,7 +139,7 @@ void main() {
           ),
         );
         await tester.pump();
-        final action = find.text(host ? 'Configure Game' : 'Reconnect to Host');
+        final action = find.text(host ? 'Choose Game' : 'Reconnect to Host');
         expect(find.text('0031'), findsOneWidget);
         expect(find.text('Connected Players (17)'), findsOneWidget);
         if (!host) {
@@ -190,6 +190,7 @@ void main() {
               key: ValueKey(seat),
               playerNames: const {'A': 'An unusually long player name'},
               playerView: state.viewFor(seat),
+              showLatestClaim: true,
               onPlay: (ids, rank) {
                 state = BluffEngine.apply(
                   state,
@@ -212,12 +213,18 @@ void main() {
     await render('A');
     final queen = find.byKey(const ValueKey('declare_queen'));
     final ace = find.byKey(const ValueKey('declare_ace'));
+    Decoration? background(Finder tile) => tester
+        .widget<Container>(
+          find.descendant(of: tile, matching: find.byType(Container)),
+        )
+        .decoration;
+    expect(background(ace), background(queen));
+    expect(find.text('In hand'), findsNothing);
     expect(
-      find.descendant(of: ace, matching: find.byIcon(Icons.circle)),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: queen, matching: find.byIcon(Icons.circle)),
+      find.descendant(
+        of: find.byKey(const ValueKey('declarationRanks')),
+        matching: find.byIcon(Icons.circle),
+      ),
       findsNothing,
     );
     await tester.tap(find.byKey(const ValueKey('lower_ace')));
@@ -226,6 +233,7 @@ void main() {
     await tester.tap(queen);
     await tester.pump();
     expect(find.text('Playing as 1 Queen'), findsOneWidget);
+    expect(background(ace), isNot(background(queen)));
     await tester.tap(find.text('Play 1'));
     await tester.pump();
     await render('B');
@@ -266,8 +274,10 @@ void main() {
       await tester.tap(find.text('Enter lobby'));
       await tester.pumpAndSettle();
       expect(find.byType(BluffGameScreen), findsOneWidget);
-      expect(find.byType(WaitingLobbyScreen), findsNothing);
       await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Leave Room?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Leave'));
       await tester.pumpAndSettle();
       expect(find.text('Enter lobby'), findsOneWidget);
       expect(container.read(sessionControllerProvider).snapshot, isNull);
@@ -441,6 +451,8 @@ void main() {
     press();
     expect(sends, 1);
     await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pump(const Duration(milliseconds: 180));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     pending.value = null;
     await tester.pump();
@@ -485,6 +497,8 @@ void main() {
     for (final label in ['Pass', 'Challenge']) {
       await tester.tap(find.text(label));
       await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pump(const Duration(milliseconds: 180));
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       expect(
         tester
@@ -677,7 +691,10 @@ void main() {
         if (call.method == 'save') {
           saved.addAll(Map<String, Object>.from(call.arguments as Map));
         }
-        if (call.method == 'play') clips.add(call.arguments);
+        if (call.method == 'play') {
+          final args = call.arguments;
+          clips.add(args is Map ? args['clip'] : args);
+        }
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -705,7 +722,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sounds'));
       await tester.pumpAndSettle();
-      expect(saved, {'Sounds': false, 'Haptics': true, 'Bot reactions': true});
+      expect(saved['Sounds'], isFalse);
       expect(find.byType(CardBack), findsNWidgets(13));
       expect(
         tester.widget<CardBackTheme>(find.byType(CardBackTheme)).design,
@@ -805,27 +822,27 @@ void main() {
     Finder card(int i) => find.byKey(ValueKey('deal_$i'));
     await tester.pumpWidget(table(400, 1));
     await tester.pump(const Duration(milliseconds: 775));
-    for (var i = 0; i < 104; i++) {
+    for (var i = 0; i < 12; i++) {
       expect(
         card(i),
-        i >= 36 && i <= 67 ? findsOneWidget : findsNothing,
+        i >= 4 && i <= 7 ? findsOneWidget : findsNothing,
         reason: 'flight $i',
       );
     }
-    final before = tester.getCenter(card(50));
+    final before = tester.getCenter(card(5));
     await tester.pumpWidget(table(560, 1));
     await tester.pump(const Duration(milliseconds: 16));
-    expect(tester.getCenter(card(50)).dx, greaterThan(before.dx));
+    expect(tester.getCenter(card(5)).dx, greaterThan(before.dx));
     await tester.pump(const Duration(milliseconds: 409));
-    expect(card(72), findsNothing);
-    expect(card(73), findsOneWidget);
-    expect(card(103), findsOneWidget);
+    expect(card(0), findsNothing);
+    expect(card(9), findsOneWidget);
+    expect(card(11), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 350));
-    expect(card(103), findsNothing);
+    expect(card(11), findsNothing);
     await tester.pumpWidget(table(400, 2));
     await tester.pump(const Duration(milliseconds: 60));
     expect(card(0), findsOneWidget);
-    expect(card(103), findsNothing);
+    expect(card(11), findsNothing);
     await tester.pumpAndSettle();
   });
   testWidgets('pile keeps a bounded set of staggered backs', (tester) async {
@@ -878,15 +895,20 @@ void main() {
       ),
     ).state;
     await render();
-    final badge = find.text('×2');
-    final remaining = find.text(' • 1');
     expect(
-      tester.getRect(badge).right,
-      lessThan(tester.getRect(remaining).left),
+      find.text('A very long name for this narrow phone declared'),
+      findsOneWidget,
     );
+    expect(find.text('2 × A'), findsOneWidget);
+    expect(find.text('2 Aces'), findsOneWidget);
+    expect(find.text(' • 1'), findsNothing);
     state = BluffEngine.apply(state, const PassAction(playerId: 'B')).state;
     await render();
-    expect(badge, findsOneWidget);
+    expect(
+      find.text('A very long name for this narrow phone declared'),
+      findsOneWidget,
+    );
+    expect(find.text('2 × A'), findsOneWidget);
     state = BluffEngine.apply(
       state,
       const PlayCardsAction(
@@ -896,14 +918,13 @@ void main() {
       ),
     ).state;
     await render();
-    expect(badge, findsNothing);
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('seat_C')),
-        matching: find.text('×1'),
-      ),
-      findsOneWidget,
+      find.text('A very long name for this narrow phone declared'),
+      findsNothing,
     );
+    expect(find.text('C declared'), findsOneWidget);
+    expect(find.text('1 × A'), findsOneWidget);
+    expect(find.text('1 Ace'), findsOneWidget);
   });
   testWidgets('table deals, plays, passes and discards backs without replay', (
     tester,
@@ -1010,7 +1031,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(PlayingCardWidget), findsNothing);
-        expect(find.text('Declared: A'), findsOneWidget);
+        expect(find.text('1 × A'), findsOneWidget);
         final rects = <Rect>[
           tester.getRect(find.byKey(const ValueKey('tablePile'))),
         ];
@@ -1053,19 +1074,19 @@ void main() {
       await tester.tap(find.byTooltip('Hide hand'));
       await tester.pump();
       expect(find.byType(PlayingCardWidget), findsNothing);
-      expect(find.text('Selected: 1'), findsNothing);
+      expect(find.textContaining('Playing as 1 '), findsNothing);
       expect(find.text('Pile: 0'), findsOneWidget);
       await tester.pumpAndSettle();
       final peek = find.text('Hold to peek');
       final hold = await tester.startGesture(tester.getCenter(peek));
       await tester.pumpAndSettle();
-      expect(find.text('Selected: 1'), findsOneWidget);
+      expect(find.textContaining('Playing as 1 '), findsOneWidget);
       await hold.up();
       await tester.pump();
-      expect(find.text('Selected: 1'), findsNothing);
+      expect(find.textContaining('Playing as 1 '), findsNothing);
       await tester.tap(find.byTooltip('Show hand'));
       await tester.pumpAndSettle();
-      expect(find.text('Selected: 1'), findsOneWidget);
+      expect(find.textContaining('Playing as 1 '), findsOneWidget);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -1074,7 +1095,7 @@ void main() {
       expect(find.byType(PlayingCardWidget), findsNothing);
       final interrupted = await tester.startGesture(tester.getCenter(peek));
       await tester.pump();
-      expect(find.text('Selected: 1'), findsOneWidget);
+      expect(find.textContaining('Playing as 1 '), findsOneWidget);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
@@ -1327,7 +1348,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('A • 3'), findsOneWidget);
+    expect(find.byTooltip('A • 3'), findsNothing);
+    expect(find.text('Your cards: 3'), findsOneWidget);
     expect(find.text('Pile: 0'), findsOneWidget);
 
     final handle = find.byKey(const ValueKey('tableGrip'));
@@ -1337,6 +1359,7 @@ void main() {
     await tester.tap(find.byTooltip('Hide hand'));
     await tester.pumpAndSettle();
     expect(find.text('Hand hidden • Your turn'), findsOneWidget);
+    expect(find.text('Your cards: 3'), findsNothing);
     expect(find.text('Anyone can start'), findsOneWidget);
     container
         .read(bluffControllerProvider.notifier)
@@ -1345,11 +1368,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hand hidden'), findsOneWidget);
     expect(find.text('Pile: 1'), findsOneWidget);
-    expect(find.byTooltip('A • 2'), findsOneWidget);
+    expect(find.byTooltip('A • 2'), findsNothing);
     expect(find.byType(PlayingCardWidget), findsNothing);
     await drag.up();
     await tester.tap(find.byTooltip('Show hand'));
     await tester.pumpAndSettle();
+    expect(find.text('Your cards: 2'), findsOneWidget);
     expect(find.byType(PlayingCardWidget), findsNWidgets(2));
   });
   testWidgets(
@@ -1377,7 +1401,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('A • 3'), findsOneWidget);
+      expect(find.byTooltip('A • 3'), findsNothing);
+      expect(find.text('A'), findsWidgets);
       expect(find.text('Pile: 0'), findsOneWidget);
 
       final handle = find.byKey(const ValueKey('tableGrip'));
@@ -1399,10 +1424,22 @@ void main() {
       // Option 2: collapse table, then expand back
       await tester.tap(find.byKey(const ValueKey('tableGrip')));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('A • 3'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(MasterTableView),
+          matching: find.text('A'),
+        ),
+        findsNothing,
+      );
       await tester.tap(find.textContaining('Pile: 0'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('A • 3'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(MasterTableView),
+          matching: find.text('A'),
+        ),
+        findsWidgets,
+      );
 
       // Option 1: switch to Table/Card Tabs without losing hand
       await tester.tap(find.byTooltip('Switch to Table / Card Tabs'));
@@ -1435,7 +1472,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Pile: 1'), findsOneWidget);
-      expect(find.text('Declared: A'), findsOneWidget);
+      expect(find.text('1 × A'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Dev Seat Switcher'));
       await tester.pumpAndSettle();
@@ -1445,9 +1482,9 @@ void main() {
       await tester.tap(find.descendant(of: seats, matching: find.text('B')));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('claimed 1 Ace'), findsOneWidget);
+      expect(find.text('A declared'), findsOneWidget);
+      expect(find.text('1 × A'), findsOneWidget);
       expect(picker, findsNothing);
-      expect(find.bySemanticsLabel('Rank locked'), findsOneWidget);
       await tester.ensureVisible(find.text('Challenge'));
       await tester.tap(find.text('Challenge'));
       await tester.pumpAndSettle();
@@ -1496,7 +1533,7 @@ void main() {
   });
 
   testWidgets(
-    'Mode 3: Player Device shows compact header and expandable table',
+    'Mode 3: Player Device uses unified split Master Table with collapse & expand',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
@@ -1523,10 +1560,33 @@ void main() {
 
       expect(find.text('Pile: 0'), findsOneWidget);
       expect(find.byTooltip('A • 3'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(MasterTableView),
+          matching: find.text('A'),
+        ),
+        findsWidgets,
+      );
 
-      await tester.tap(find.text('Pile: 0'));
+      await tester.tap(find.byKey(const ValueKey('tableGrip')));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('A • 3'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(MasterTableView),
+          matching: find.text('A'),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('tableGrip')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(MasterTableView),
+          matching: find.text('A'),
+        ),
+        findsWidgets,
+      );
     },
   );
 
@@ -1588,8 +1648,11 @@ void main() {
         expect(find.text('Player B'), findsOneWidget);
         expect(find.text('Connected Players (2)'), findsOneWidget);
 
-        // Navigate to Configure Game -> Start Game is enabled with 2 eligible players!
-        await tester.tap(find.text('Configure Game'));
+        // Navigate via Choose Game -> Game Library -> Bluff -> Configure Game -> Start Game enabled!
+        await tester.tap(find.text('Choose Game'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('Bluff'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 

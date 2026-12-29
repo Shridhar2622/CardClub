@@ -350,7 +350,13 @@ void main() {
     testWidgets('Home screen navigates to BotSetupScreen', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: CardClubApp()));
 
-      expect(find.text('Play with Bots'), findsOneWidget);
+      expect(find.text('Explore Games'), findsOneWidget);
+      await tester.tap(find.text('Explore Games'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Bluff'));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.text('Play with Bots'));
       await tester.pumpAndSettle();
 

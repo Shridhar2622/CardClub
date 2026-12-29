@@ -115,11 +115,25 @@ class LoopbackTransport implements GameTransport {
 
 /// WebSocket-backed [GameTransport] for networked Android clients and server.
 class WebSocketTransport implements GameTransport {
+  /// Default native WebSocket ping interval for detecting silent drops.
+  static const Duration defaultPingInterval = Duration(seconds: 5);
+
   /// Wraps an already-connected [WebSocket].
-  WebSocketTransport.fromSocket(WebSocket socket) : _socket = socket {
+  ///
+  /// Configures [WebSocket.pingInterval] (defaulting to [defaultPingInterval])
+  /// using native WebSocket control frames so dead peers are detected without
+  /// application-level heartbeat messages. Pass `null` to disable.
+  WebSocketTransport.fromSocket(
+    WebSocket socket, {
+    Duration? pingInterval = defaultPingInterval,
+    this.onIncomingBytes,
+    this.onOutgoingBytes,
+  }) : _socket = socket {
+    _socket.pingInterval = pingInterval;
     _sub = _socket.listen(
       (dynamic raw) {
         if (raw is! String) return;
+        onIncomingBytes?.call(utf8.encode(raw).length);
         try {
           final decoded = jsonDecode(raw);
           if (decoded is Map<String, dynamic> &&
@@ -141,12 +155,16 @@ class WebSocketTransport implements GameTransport {
     required String host,
     required int port,
     Duration timeout = const Duration(seconds: 8),
+    Duration? pingInterval = defaultPingInterval,
   }) async {
     // Closed by WebSocketTransport.close().
     // ignore: close_sinks
     final pending = WebSocket.connect('ws://$host:$port');
     try {
-      return WebSocketTransport.fromSocket(await pending.timeout(timeout));
+      return WebSocketTransport.fromSocket(
+        await pending.timeout(timeout),
+        pingInterval: pingInterval,
+      );
     } on TimeoutException {
       // Future.timeout does not cancel an in-progress WebSocket upgrade.
       unawaited(pending.then<void>((lateSocket) async {
@@ -157,6 +175,16 @@ class WebSocketTransport implements GameTransport {
   }
 
   final WebSocket _socket;
+
+  /// Active native WebSocket ping interval (`null` if disabled).
+  Duration? get pingInterval => _socket.pingInterval;
+
+  /// Optional callback invoked with UTF-8 byte length of each incoming text frame.
+  void Function(int bytes)? onIncomingBytes;
+
+  /// Optional callback invoked with UTF-8 byte length of each outgoing text frame.
+  void Function(int bytes)? onOutgoingBytes;
+
   late final StreamSubscription<dynamic> _sub;
   // Closed in _handleClosed() when socket closes.
   // ignore: close_sinks
@@ -195,7 +223,9 @@ class WebSocketTransport implements GameTransport {
       throw StateError('WebSocketTransport is not connected.');
     }
     try {
-      _socket.add(jsonEncode(envelope.toJson()));
+      final encoded = jsonEncode(envelope.toJson());
+      onOutgoingBytes?.call(utf8.encode(encoded).length);
+      _socket.add(encoded);
     } on StateError {
       _handleClosed();
     }

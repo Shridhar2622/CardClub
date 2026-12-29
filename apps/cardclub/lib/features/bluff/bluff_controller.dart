@@ -26,6 +26,7 @@ class BluffControllerState {
   const BluffControllerState({
     this.hostingMode = HostingMode.mode1HostPlays,
     this.activeViewerId = '',
+    this.matchNumber = 0,
     this.gameLog = const <String>[],
     this.errorMessage,
   }) : _engineState = null;
@@ -34,6 +35,7 @@ class BluffControllerState {
     this._engineState, {
     required this.hostingMode,
     required this.activeViewerId,
+    required this.matchNumber,
     required this.gameLog,
     this.errorMessage,
   });
@@ -45,6 +47,9 @@ class BluffControllerState {
 
   /// Active player ID for the local hand view (dev-only seat switcher in Phase 3).
   final String activeViewerId;
+
+  /// Monotonically incremented match number for offline local matches.
+  final int matchNumber;
 
   /// Human-readable game log entries (newest first).
   final List<String> gameLog;
@@ -66,6 +71,7 @@ class BluffControllerState {
     BluffState? engineState,
     HostingMode? hostingMode,
     String? activeViewerId,
+    int? matchNumber,
     List<String>? gameLog,
     String? errorMessage,
     bool clearError = false,
@@ -74,6 +80,7 @@ class BluffControllerState {
       engineState ?? _engineState,
       hostingMode: hostingMode ?? this.hostingMode,
       activeViewerId: activeViewerId ?? this.activeViewerId,
+      matchNumber: matchNumber ?? this.matchNumber,
       gameLog: gameLog ?? this.gameLog,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
@@ -119,6 +126,7 @@ class BluffGameController extends Notifier<BluffControllerState> {
       state,
       hostingMode: hostingMode,
       activeViewerId: localViewerId ?? state.playerIds.first,
+      matchNumber: this.state.matchNumber + 1,
       gameLog: const <String>['Game started — any player may lead'],
     );
     _clock

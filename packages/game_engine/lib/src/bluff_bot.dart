@@ -104,8 +104,8 @@ class BalancedBluffBot implements BluffBotStrategy {
       final claimed = matches.length + pub.lastPlayCount;
       if (claimed > copies) return ChallengeAction(playerId: me);
       final history = opponentHistory[last] ?? 0;
-      final pressure =
-          pub.players.any((p) => p.playerId == last && p.cardCount == 1);
+      final pressure = pub.pendingWinnerPlayerId == last ||
+          (pub.stats.played[last] ?? 0) >= hand.length;
       final suspicion = (claimed - 1) / copies * .32 +
           history * (style == BotPersonality.strategist ? .36 : .24) +
           (pressure ? .12 : 0) -

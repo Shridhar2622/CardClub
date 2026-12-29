@@ -15,11 +15,12 @@ class CardSpriteAtlas {
   /// Measured from ~161 x 291 px sprites (`~1 : 1.80`).
   static const double cardAspectRatio = 161.0 / 291.0;
 
-  /// Top and bottom Y bounds enclosing all 13 cards on the cropped sheets.
-  static const double sheetTopY = 215.0 - cropTop;
+  /// Top and bottom Y bounds enclosing all 13 cards on pre-cropped 2172x304 sheets
+  /// (original 2172x724 bounds 215..506 shifted by -208).
+  static const double sheetTopY = 7.0;
 
-  /// Bottom Y bound enclosing all 13 cards on the cropped sheets.
-  static const double sheetBottomY = 506.0 - cropTop;
+  /// Bottom Y bound enclosing all 13 cards on pre-cropped 2172x304 sheets.
+  static const double sheetBottomY = 298.0;
 
   /// Verified outer edges and 12 inter-card gap centers across all 4 sheets.
   static const List<double> _xBoundaries = <double>[
@@ -39,9 +40,6 @@ class CardSpriteAtlas {
     2151.5,
   ];
 
-  // Keep native pixels and a gutter on both sides of the sampled rows.
-  static const int cropTop = 208;
-  static const int cropHeight = 304;
   static const _back = 'Sprite-Images/card_back.png';
   final _cache = <String, ui.Image>{};
   final _inFlight = <String, Future<ui.Image?>>{};
@@ -115,34 +113,17 @@ class CardSpriteAtlas {
       final codec = await ui.instantiateImageCodec(
         bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
       );
-      final ui.Image full;
+      final ui.Image image;
       try {
-        full = (await codec.getNextFrame()).image;
+        image = (await codec.getNextFrame()).image;
       } finally {
         codec.dispose();
       }
-      try {
-        if (generation != _generation) return null;
-        final recorder = ui.PictureRecorder();
-        ui.Canvas(recorder).drawImage(
-          full,
-          ui.Offset(0, -cropTop.toDouble()),
-          ui.Paint()..filterQuality = ui.FilterQuality.none,
-        );
-        final picture = recorder.endRecording();
-        try {
-          final image = await picture.toImage(full.width, cropHeight);
-          if (generation != _generation) {
-            image.dispose();
-            return null;
-          }
-          return _cache[path] = image;
-        } finally {
-          picture.dispose();
-        }
-      } finally {
-        full.dispose();
+      if (generation != _generation) {
+        image.dispose();
+        return null;
       }
+      return _cache[path] = image;
     } on Object {
       return null;
     } finally {

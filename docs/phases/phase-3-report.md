@@ -370,3 +370,25 @@ Home groups Host and Join above solo play. The editable profile and first-visit 
 Manual checks pending on two phones. Verify QR scanning and code entry on a shared hotspot, rename a player, reconnect, then configure and start a game. Live connections and device installation were excluded from this step.
 
 62 focused Flutter tests and 43 core tests passed. Both analyzers passed. Local fixtures covered a short home screen, 18 players, disconnection, leading zeros and keyboard insets.
+
+## L.16b — Automatic guest recovery
+
+Guest actions remain blocked until the host restores the match snapshot. Failed handshakes close their transport. Background time no longer consumes the retry budget. No protocol or rule changes.
+
+Both analyzers passed. 122 Flutter tests and 79 Dart tests passed. The unreachable-host network test was excluded. On two phones, interrupt guest Wi-Fi, resume after 30 seconds in the background, and verify that the correct hand returns before actions unlock. Repeat across a rematch.
+## L.16c — Pending action verification
+
+In numbered matches a refresh without an acknowledgment keeps the action pending. Legacy hosts retain the state-change fallback. Flutter analysis passed and all 123 Flutter tests passed. Verified ARM64-only native libraries and APK v2 signature with the existing debug signing configuration. On two phones, try simultaneous opening moves and verify that each player can act again after confirmation or rejection.
+
+## Declaration picker follow-up
+
+Only the selected rank is green. The narrow-screen test verifies equal backgrounds for held and absent ranks and a manual bluff. All 123 Flutter tests and Flutter analysis passed. The earlier ARM64 build predates this change.
+
+## FEEL.4D — Continuous placement
+
+The screen overlay measures the pile after layout, tracks scrolled selection positions and matches the size of the settled card. The pile and local flights share arrival timing. Remote landing feedback waits for the card and pending audio clears on an interrupting pass.
+
+Both analyzers passed. All 160 Flutter tests passed with two workers. The guest room-closure assertion failed once under default concurrency and passed in isolation and on rerun. 83 Dart tests passed with the unreachable-host probe excluded. No device testing or APK build.
+
+On a phone, play single and grouped cards after moving the divider. Check that the flip crosses the divider without a jump, each layer settles once and only one slap plays. Repeat with a remote player, toggle privacy during a flight and confirm End Room reaches the guest.
+

@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cardclub/features/bluff/card_flight_overlay.dart';
 import 'package:cardclub/features/bluff/collection_motion.dart';
-
+import 'package:cardclub/features/feedback/cardclub_feedback.dart';
+import 'package:cardclub/features/hand_view/card_back.dart';
 import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/bluff/game_feedback.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_models/shared_models.dart';
 
@@ -302,6 +305,8 @@ class CurvedHandSurface extends StatefulWidget {
     required this.hand,
     required this.selectedCardIds,
     required this.onSelectionChanged,
+    this.sessionId = 'local',
+    this.matchNumber = 1,
   });
 
   /// All physical cards in the player's private hand.
@@ -309,6 +314,9 @@ class CurvedHandSurface extends StatefulWidget {
 
   /// Local projection for detecting a live challenge collection.
   final BluffPlayerView? playerView;
+
+  final String sessionId;
+  final int matchNumber;
 
   /// Collapse duplicate ranks into one selectable stack.
   final bool grouped;
@@ -331,8 +339,54 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   static const int _maxSimultaneousFlights = 12;
   bool _hasArranged = false;
   double get _emptyUpperHeight => _hasArranged ? 0 : 20;
-  late final _collection = CollectionMotion(vsync: this)..addListener(_rotate);
+  late final _collection = CollectionMotion(vsync: this)
+    ..addListener(_handleCollectionTick);
+  late final AnimationController _penaltyShake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  );
+  late final AnimationController _dealMotion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 780),
+  )..addListener(_onDealTick);
+  late final AnimationController _playMotion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  )..addListener(_onPlayTick);
+  bool _dealChecked = false;
+  List<int> _dealSlotIndices = const <int>[];
+  List<({PlayingCard card, Offset fromPos, double fromAngle, double width})>
+  _outgoingPlay = const [];
+  final Map<String, ({Offset pos, double angle, double width})> _lastCardPoses =
+      <String, ({Offset pos, double angle, double width})>{};
+  bool _penaltyTriggered = false;
+
+  void _onDealTick() {
+    if (_dealMotion.status == AnimationStatus.completed) {
+      _dealSlotIndices = const <int>[];
+    }
+  }
+
+  void _onPlayTick() {
+    if (_playMotion.status == AnimationStatus.completed) {
+      _outgoingPlay = const [];
+    }
+  }
+
   List<PlayingCard> _incoming = const [];
+
+  void _handleCollectionTick() {
+    if (_incoming.isNotEmpty &&
+        !_penaltyTriggered &&
+        (_collection.progress(0) >= 1.0 ||
+            _collection.status == AnimationStatus.completed)) {
+      _penaltyTriggered = true;
+      _penaltyShake.forward(from: 0);
+      GameFeedback.penalty(context);
+    }
+    _rotate();
+  }
+
   final _unseen = <String>{};
   final _orders = <bool, List<String>>{};
   // Parent updates cover hand, selection, sort and mode changes. Scroll and
@@ -434,7 +488,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         for (final id in all) visible.contains(id) ? after[i++] : id,
       ];
       _lowerCache = null;
-      GameFeedback.select(context);
+      GameFeedback.slide(context);
     }
     setState(_stopDrag);
   }
@@ -452,7 +506,6 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   @override
   void initState() {
     super.initState();
-    _upperScrollController.addListener(_rotate);
   }
 
   void _rotate() => setState(() {});
@@ -464,9 +517,84 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
 
   final Map<String, _FlightEntry> _flights = <String, _FlightEntry>{};
 
+  void _maybeStartDeal() {
+    if (_dealChecked) return;
+    _dealChecked = true;
+    final pv = widget.playerView;
+    if (pv == null ||
+        !pv.publicView.isOpeningPlay ||
+        pv.publicView.stats.turns != 0 ||
+        widget.hand.isEmpty ||
+        widget.selectedCardIds.isNotEmpty ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return;
+    }
+    var shouldAnimate = true;
+    try {
+      shouldAnimate = ProviderScope.containerOf(context, listen: false)
+          .read(cardClubFeedbackProvider.notifier)
+          .markDealAnimated(
+            sessionId: widget.sessionId,
+            matchNumber: widget.matchNumber,
+            playerId: pv.playerId,
+          );
+    } on Object {
+      shouldAnimate = true;
+    }
+    if (!shouldAnimate) return;
+    final count = _lowerGroups(widget.selectedCardIds).length;
+    if (count == 0) return;
+    if (count <= 12) {
+      _dealSlotIndices = List<int>.generate(count, (i) => i);
+    } else {
+      _dealSlotIndices = List<int>.generate(
+        12,
+        (k) => ((k * (count - 1)) / 11).round(),
+      );
+    }
+    _dealMotion.forward(from: 0);
+  }
+
+  double _dealFlightProgress(int slotIndex, int groupCount) {
+    if (!_dealMotion.isAnimating || _dealSlotIndices.isEmpty) return 1.0;
+    final reps = _dealSlotIndices.length;
+    final wave = groupCount <= 12 || reps <= 1
+        ? slotIndex.clamp(0, reps - 1)
+        : ((slotIndex * (reps - 1)) / math.max(1, groupCount - 1)).round();
+    final start = reps <= 1 ? 0.0 : 0.46 * wave / (reps - 1);
+    return ((_dealMotion.value - start) / 0.54).clamp(0.0, 1.0);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _maybeStartDeal();
+  }
+
   @override
   void didUpdateWidget(covariant CurvedHandSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.matchNumber != oldWidget.matchNumber ||
+        widget.sessionId != oldWidget.sessionId ||
+        widget.playerView?.playerId != oldWidget.playerView?.playerId) {
+      _dealChecked = false;
+      _dealMotion.stop();
+      _dealSlotIndices = const <int>[];
+      _playMotion.stop();
+      _outgoingPlay = const [];
+      _lastCardPoses.clear();
+      CardFlightOverlay.maybeOf(context)?.cancel();
+    }
+    if (widget.selectedCardIds.isNotEmpty ||
+        widget.playerView?.publicView.isOpeningPlay == false) {
+      if (_dealMotion.isAnimating) {
+        _dealMotion.stop();
+        _dealSlotIndices = const <int>[];
+      }
+    }
+    if (!_dealChecked) {
+      _maybeStartDeal();
+    }
     _lowerCache = null;
     _upperCache = null;
     if (widget.playerView?.playerId != oldWidget.playerView?.playerId) {
@@ -508,6 +636,59 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       oldWidget.playerView?.publicView,
       widget.playerView?.publicView,
     );
+    if (recipient != null) {
+      _playMotion.stop();
+      _outgoingPlay = const [];
+      CardFlightOverlay.maybeOf(context)?.cancel();
+    } else if (before != null &&
+        after != null &&
+        oldWidget.sessionId == widget.sessionId &&
+        oldWidget.matchNumber == widget.matchNumber &&
+        before.playerId == after.playerId &&
+        after.publicView.pileCount > before.publicView.pileCount &&
+        after.publicView.lastPlayedByPlayerId == after.playerId) {
+      final played = oldWidget.hand
+          .where((c) => !validIds.contains(c.cardId))
+          .take(PlacementTiming.maxCards)
+          .toList(growable: false);
+      if (played.isNotEmpty) {
+        final overlay = CardFlightOverlay.maybeOf(context);
+        final handBox = context.findRenderObject() as RenderBox?;
+        if (overlay != null && handBox != null && handBox.hasSize) {
+          final origins = <LocalPlayCardOrigin>[
+            for (final card in played)
+              () {
+                final cached = _lastCardPoses[card.cardId];
+                final localPos = cached?.pos ?? Offset.zero;
+                final width = cached?.width ?? 56.0;
+                final height = width / CardSpriteAtlas.cardAspectRatio;
+                final globalTopLeft = handBox.localToGlobal(localPos);
+                return LocalPlayCardOrigin(
+                  card: card,
+                  globalRect: globalTopLeft & Size(width, height),
+                  angle: cached?.angle ?? 0.0,
+                );
+              }(),
+          ];
+          overlay.launchLocalPlay(
+            origins: origins,
+            pileCountAfter: after.publicView.pileCount,
+            suppressed: MediaQuery.disableAnimationsOf(context),
+          );
+        } else if (!MediaQuery.disableAnimationsOf(context)) {
+          _outgoingPlay = [
+            for (final card in played)
+              (
+                card: card,
+                fromPos: _lastCardPoses[card.cardId]?.pos ?? Offset.zero,
+                fromAngle: _lastCardPoses[card.cardId]?.angle ?? 0.0,
+                width: _lastCardPoses[card.cardId]?.width ?? 56.0,
+              ),
+          ];
+          _playMotion.forward(from: 0);
+        }
+      }
+    }
     if (recipient != null &&
         recipient == widget.playerView?.playerId &&
         recipient == oldWidget.playerView?.playerId) {
@@ -516,8 +697,11 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       if (added.length == oldWidget.playerView!.publicView.pileCount) {
         _unseen.addAll(added.map((c) => c.cardId));
         if (!MediaQuery.disableAnimationsOf(context)) {
+          _penaltyTriggered = false;
           _incoming = added;
           _collection.start(added.length);
+        } else {
+          GameFeedback.penalty(context);
         }
       }
     }
@@ -540,6 +724,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   @override
   void dispose() {
     _collection.dispose();
+    _penaltyShake.dispose();
+    _dealMotion.dispose();
+    _playMotion.dispose();
     for (final entry in _flights.values) {
       entry.controller.dispose();
     }
@@ -666,7 +853,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required double lowerZoneTop,
     required double upperZoneTop,
   }) {
-    GameFeedback.select(context);
+    GameFeedback.deselect(context);
 
     final nextSelected = <String>{...widget.selectedCardIds}
       ..remove(card.cardId);
@@ -712,7 +899,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
     required double upperZoneTop,
   }) {
     if (currentUpperCards.isEmpty) return;
-    GameFeedback.select(context);
+    GameFeedback.deselect(context);
 
     final emptySelection = <String>{};
     final nextGroups = _lowerGroups(emptySelection);
@@ -769,465 +956,29 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final viewportWidth = constraints.maxWidth;
-        final lowerCardWidth = (viewportWidth / 5.8).clamp(54.0, 74.0);
-        final lowerCardHeight =
-            lowerCardWidth / CardSpriteAtlas.cardAspectRatio;
-        final upperCardWidth = (lowerCardWidth * 0.86).clamp(48.0, 66.0);
-        final upperCardHeight =
-            upperCardWidth / CardSpriteAtlas.cardAspectRatio;
-
-        final cached = _lowerCache ??= _lowerGroups(widget.selectedCardIds);
-        // Drag previews and partial landings mutate the temporary list only.
-        final rankGroups = _dragId != null || _collection.isAnimating
-            ? cached.toList()
-            : cached;
-        final lowerLayout = computeFanLayout(
-          centerOnDeal:
-              _lowerController == null &&
-              widget.playerView?.publicView.isOpeningPlay == true,
-          count: rankGroups.length,
-          viewportWidth: viewportWidth,
-          cardWidth: lowerCardWidth,
-          baseTop: 30.0,
-          arcDrop: 18.0,
-          minStep: lowerCardWidth * 0.72,
-          scrollOffset: _lowerScrollOffset,
-          maxStep: lowerCardWidth * 0.82,
-        );
-
-        // Start the viewport at the same offset used for the very first paint.
-        _lowerController ??= ScrollController(
-          initialScrollOffset: lowerLayout.offset,
-        )..addListener(_rotate);
-
-        Offset center(int i) {
-          final slot = lowerLayout.slots[i];
-          return Offset(
-            slot.left - lowerLayout.offset + lowerCardWidth / 2,
-            slot.top + lowerCardHeight / 2,
-          );
-        }
-
-        RankStackGroup? lifted;
-        final source = rankGroups.indexWhere((g) => _slotId(g) == _dragId);
-        if (source >= 0) {
-          var target = 0;
-          for (var i = 1; i < rankGroups.length; i++) {
-            if ((center(i).dx - _liftCenter.dx).abs() <
-                (center(target).dx - _liftCenter.dx).abs()) {
-              target = i;
-            }
-          }
-          lifted = rankGroups.removeAt(source);
-          rankGroups.insert(target, lifted);
-        }
-        final pending = <String>{};
-        if (_collection.isAnimating) {
-          for (var i = 0; i < _incoming.length; i++) {
-            if (_collection.progress(i) < 1) {
-              pending.add(_incoming[i].cardId);
-            }
-          }
-        }
-        // Reserve the new slots at once, but only expose landed cards to taps.
-        final waiting = <int>{};
-        if (pending.isNotEmpty) {
-          for (var i = 0; i < rankGroups.length; i++) {
-            final group = rankGroups[i];
-            final ready = group.unselectedCards
-                .where((c) => !pending.contains(c.cardId))
-                .toList();
-            if (ready.isEmpty && group.selected.isEmpty) {
-              waiting.add(i);
-            } else if (ready.length != group.unselectedCards.length) {
-              rankGroups[i] = RankStackGroup(
-                rank: group.rank,
-                selected: group.selected,
-                unselectedCards: ready,
-              );
-            }
-          }
-        }
-        int landed(int i) => waiting.contains(i) ? 0 : rankGroups[i].count;
-        final newCounts = [
-          for (var i = 0; i < rankGroups.length; i++)
-            waiting.contains(i)
-                ? 0
-                : rankGroups[i].unselectedCards
-                      .where((c) => _unseen.contains(c.cardId))
-                      .length,
-        ];
-        final selectedCards = _upperCache ??= orderedSelectedCards(
-          widget.hand,
-          widget.selectedCardIds,
-        );
-
-        final upperZoneTop = 4.0;
-        final upperZoneHeight = selectedCards.isEmpty
-            ? _emptyUpperHeight
-            : upperCardHeight + 18.0;
-        final lowerZoneTop = upperZoneTop + upperZoneHeight + 2.0;
-        final lowerZoneHeight = lowerCardHeight + 56.0;
-        final totalSurfaceHeight = lowerZoneTop + lowerZoneHeight;
-
-        final upperLayout = computeFanLayout(
-          count: selectedCards.length,
-          viewportWidth: viewportWidth,
-          cardWidth: upperCardWidth,
-          baseTop: 6.0,
-          arcDrop: 10.0,
-          minStep: upperCardWidth * 0.72,
-          scrollOffset: _upperScrollOffset,
-          maxStep: upperCardWidth * 0.85,
-          maxTotalAngle: 0.18,
-        );
-
-        // Leave two card widths beyond either edge for fast swipes.
-        bool visible(FanLayout layout, int i, double width) {
-          if (layout.slots.length <= 13) return true;
-          final x = layout.slots[i].left - layout.offset;
-          return x >= -3 * width && x <= viewportWidth + 2 * width;
-        }
-
-        final lowerIndices = [
-          for (var i = 0; i < rankGroups.length; i++)
-            if (visible(lowerLayout, i, lowerCardWidth) ||
-                rankGroups[i] == lifted)
-              i,
-        ];
-        void add(int i) => _handleTapRankStack(
-          group: rankGroups[i],
-          sourceSlot: lowerLayout.slots[i],
-          viewportWidth: viewportWidth,
-          upperCardWidth: upperCardWidth,
-          lowerZoneTop: lowerZoneTop,
-          upperZoneTop: upperZoneTop,
-        );
-
-        return SizedBox(
-          height: totalSurfaceHeight,
-          width: viewportWidth,
+    return AnimatedBuilder(
+      animation: _penaltyShake,
+      builder: (context, child) {
+        final active = _penaltyShake.isAnimating || _penaltyShake.value > 0;
+        final t = _penaltyShake.value;
+        final dx = active ? math.sin(t * math.pi * 6.0) * (1.0 - t) * 6.0 : 0.0;
+        final alpha = active ? (1.0 - t) * 0.55 : 0.0;
+        return Transform.translate(
+          offset: Offset(dx, 0),
           child: Stack(
-            clipBehavior: Clip.none,
-            children: <Widget>[
-              // Upper selected fan
-              if (selectedCards.isNotEmpty || !_hasArranged)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: upperZoneTop,
-                  height: upperZoneHeight,
-                  child: selectedCards.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Tap to select · Hold and drag to arrange',
-                            style: TextStyle(
-                              color: Color(0xFFA1A1AA),
-                              fontSize: 12,
-                            ),
-                          ),
-                        )
-                      : SingleChildScrollView(
-                          controller: _upperScrollController,
-                          physics: _FanPhysics(upperLayout.step),
-                          scrollDirection: Axis.horizontal,
-                          clipBehavior: Clip.hardEdge,
-                          child: SizedBox(
-                            width: upperLayout.contentWidth,
-                            height: upperZoneHeight,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              children: upperLayout.slots
-                                  .where(
-                                    (slot) => visible(
-                                      upperLayout,
-                                      slot.index,
-                                      upperCardWidth,
-                                    ),
-                                  )
-                                  .map<Widget>((slot) {
-                                    final i = slot.index;
-                                    final card = selectedCards[i];
-                                    final inFlight =
-                                        _flights[card.cardId]?.toSelected ??
-                                        false;
-                                    return AnimatedPositioned(
-                                      key: ValueKey<String>(
-                                        'upper_${card.cardId}',
-                                      ),
-                                      duration: _motion(_upperScrollController),
-                                      curve: Curves.easeOutCubic,
-                                      left: slot.left,
-                                      top: slot.top,
-                                      child: AnimatedRotation(
-                                        duration: _motion(
-                                          _upperScrollController,
-                                        ),
-                                        curve: Curves.easeOutCubic,
-                                        turns: slot.angle / (2 * math.pi),
-                                        child: Transform.scale(
-                                          scale: slot.scale,
-                                          child: Opacity(
-                                            opacity: inFlight ? 0.0 : 1.0,
-                                            child: PlayingCardWidget(
-                                              card: card,
-                                              width: upperCardWidth,
-                                              isSelected: true,
-                                              liftOnSelect: false,
-                                              minimalHighlight: true,
-                                              onTap: () =>
-                                                  _handleTapSelectedCard(
-                                                    card: card,
-                                                    sourceSlot: slot,
-                                                    viewportWidth:
-                                                        viewportWidth,
-                                                    lowerCardWidth:
-                                                        lowerCardWidth,
-                                                    lowerZoneTop:
-                                                        selectedCards.length ==
-                                                            1
-                                                        ? upperZoneTop +
-                                                              _emptyUpperHeight +
-                                                              2
-                                                        : lowerZoneTop,
-                                                    upperZoneTop: upperZoneTop,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  })
-                                  .toList(),
-                            ),
-                          ),
-                        ),
-                ),
-
-              // Lower rank-grouped fan + dedicated badge overlay pass
-              Positioned(
-                // Keep the horizontal scroll position when the hint disappears.
-                key: const ValueKey('lowerFan'),
-                left: 0,
-                right: 0,
-                top: lowerZoneTop,
-                height: lowerZoneHeight,
-                child: rankGroups.isEmpty
-                    ? const SizedBox.shrink()
-                    : SingleChildScrollView(
-                        controller: _lowerScrollController,
-                        physics: _FanPhysics(lowerLayout.step),
-                        scrollDirection: Axis.horizontal,
-                        clipBehavior: Clip.hardEdge,
-                        child: SizedBox(
-                          width: lowerLayout.contentWidth,
-                          height: lowerZoneHeight,
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: <Widget>[
-                              // Pass 1: Rank stack cards
-                              for (final i in lowerIndices)
-                                _buildLowerStackCard(
-                                  group: rankGroups[i],
-                                  waiting: landed(i) == 0,
-                                  highlighted: newCounts[i] > 0,
-                                  slot: lowerLayout.slots[i],
-                                  lowerCardWidth: lowerCardWidth,
-                                  onTap: () => add(i),
-                                  onLift:
-                                      rankGroups.length < 2 ||
-                                          pending.isNotEmpty
-                                      ? null
-                                      : () {
-                                          if (_dragId != null) return;
-                                          GameFeedback.select(context);
-                                          setState(() {
-                                            _dragId = _slotId(rankGroups[i]);
-                                            _liftOrigin = _liftCenter = center(
-                                              i,
-                                            );
-                                          });
-                                        },
-                                  onMove: (details) => _moveDrag(
-                                    details.offsetFromOrigin,
-                                    viewportWidth,
-                                  ),
-                                  onDrop: () => _drop(rankGroups),
-                                ),
-                              // Pass 2: Quantity badges always above cards
-                              for (final i in lowerIndices)
-                                if (landed(i) > 1 && rankGroups[i] != lifted)
-                                  AnimatedPositioned(
-                                    key: ValueKey<String>(
-                                      'badge_${rankGroups[i].rank.name}',
-                                    ),
-                                    duration: _motion(_lowerScrollController),
-                                    curve: Curves.easeOutCubic,
-                                    left:
-                                        lowerLayout.slots[i].left +
-                                        2 +
-                                        math.sin(lowerLayout.slots[i].angle) *
-                                            lowerCardHeight /
-                                            2,
-                                    top:
-                                        lowerLayout.slots[i].top -
-                                        21 -
-                                        math.sin(lowerLayout.slots[i].angle) *
-                                            lowerCardWidth /
-                                            2,
-                                    child: TweenAnimationBuilder<double>(
-                                      key: ValueKey(landed(i)),
-                                      duration: const Duration(
-                                        milliseconds: 230,
-                                      ),
-                                      tween: Tween(begin: 1.35, end: 1),
-                                      curve: Curves.easeOutBack,
-                                      builder: (_, scale, child) =>
-                                          Transform.scale(
-                                            scale: scale,
-                                            child: child,
-                                          ),
-                                      child: CardQuantityBadge(
-                                        count: landed(i),
-                                        selected: rankGroups[i].selected.length,
-                                      ),
-                                    ),
-                                  ),
-                              for (final i in lowerIndices)
-                                if (newCounts[i] > 0 && rankGroups[i] != lifted)
-                                  Positioned(
-                                    key: ValueKey(
-                                      'received_${_slotId(rankGroups[i])}',
-                                    ),
-                                    left: lowerLayout.slots[i].left,
-                                    top:
-                                        lowerLayout.slots[i].top +
-                                        lowerCardHeight -
-                                        36,
-                                    child: _ReceivedBadge(
-                                      count: newCounts[i],
-                                      onTap: () => _acknowledge(rankGroups[i]),
-                                    ),
-                                  ),
-                            ],
-                          ),
-                        ),
-                      ),
-              ),
-
-              for (final index in _collection.airborne)
-                _incomingFlight(
-                  index,
-                  rankGroups,
-                  lowerLayout,
-                  viewportWidth,
-                  lowerCardWidth,
-                  lowerZoneTop,
-                ),
-
-              // Active flight layer spanning both fans
-              for (final flight in _flights.values)
-                AnimatedBuilder(
-                  key: ValueKey<String>('flight_${flight.card.cardId}'),
-                  animation: flight.controller,
-                  builder: (context, _) {
-                    final t = Curves.easeOutCubic.transform(
-                      flight.controller.value,
-                    );
-                    final left = uiLerp(flight.fromLeft, flight.toLeft, t);
-                    final top = uiLerp(flight.fromTop, flight.toTop, t);
-                    final angle = uiLerp(flight.fromAngle, flight.toAngle, t);
-                    final cardW = uiLerp(
-                      flight.toSelected ? lowerCardWidth : upperCardWidth,
-                      flight.toSelected ? upperCardWidth : lowerCardWidth,
-                      t,
-                    );
-                    return Positioned(
-                      left: left,
-                      top: top,
-                      child: IgnorePointer(
-                        child: Transform.rotate(
-                          angle: angle,
-                          child: PlayingCardWidget(
-                            card: flight.card,
-                            width: cardW,
-                            isSelected: flight.toSelected,
-                            liftOnSelect: false,
-                            minimalHighlight: true,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-
-              if (lifted != null)
-                Positioned(
-                  key: const ValueKey('liftedCard'),
-                  left: (_liftCenter.dx - lowerCardWidth / 2).clamp(
-                    0.0,
-                    math.max(0.0, viewportWidth - lowerCardWidth),
-                  ),
-                  top: lowerZoneTop + _liftCenter.dy - lowerCardHeight / 2 - 26,
+            fit: StackFit.passthrough,
+            children: [
+              child!,
+              if (active)
+                Positioned.fill(
                   child: IgnorePointer(
-                    child: Transform.scale(
-                      scale: 1.09,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          PlayingCardWidget(
-                            card: lifted.representative,
-                            width: lowerCardWidth,
-                            isSelected: true,
-                            liftOnSelect: false,
-                          ),
-                          if (lifted.count > 1)
-                            Positioned(
-                              top: -15,
-                              left: 2,
-                              child: CardQuantityBadge(
-                                count: lifted.count,
-                                selected: lifted.selected.length,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              // Unobtrusive Clear control when cards are selected
-              if (selectedCards.isNotEmpty)
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  child: GestureDetector(
-                    onTap: () => _handleClearSelection(
-                      currentUpperCards: selectedCards,
-                      currentUpperLayout: upperLayout,
-                      viewportWidth: viewportWidth,
-                      lowerCardWidth: lowerCardWidth,
-                      lowerZoneTop: upperZoneTop + _emptyUpperHeight + 2,
-                      upperZoneTop: upperZoneTop,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
+                    child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF121212),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFF292929)),
-                      ),
-                      child: const Text(
-                        'Clear',
-                        style: TextStyle(
-                          color: Color(0xFFA1A1AA),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFFEF4444)
+                              .withValues(alpha: alpha),
+                          width: 1.5,
                         ),
                       ),
                     ),
@@ -1237,6 +988,726 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
           ),
         );
       },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final viewportWidth = constraints.maxWidth;
+          final lowerCardWidth = (viewportWidth / 5.8).clamp(54.0, 74.0);
+          final lowerCardHeight =
+              lowerCardWidth / CardSpriteAtlas.cardAspectRatio;
+          final upperCardWidth = (lowerCardWidth * 0.86).clamp(48.0, 66.0);
+          final upperCardHeight =
+              upperCardWidth / CardSpriteAtlas.cardAspectRatio;
+
+          final cached = _lowerCache ??= _lowerGroups(widget.selectedCardIds);
+          // Drag previews and partial landings mutate the temporary list only.
+          final rankGroups = _dragId != null || _collection.isAnimating
+              ? cached.toList()
+              : cached;
+          final lowerLayout = computeFanLayout(
+            centerOnDeal:
+                _lowerController == null &&
+                widget.playerView?.publicView.isOpeningPlay == true,
+            count: rankGroups.length,
+            viewportWidth: viewportWidth,
+            cardWidth: lowerCardWidth,
+            baseTop: 30.0,
+            arcDrop: 18.0,
+            minStep: lowerCardWidth * 0.72,
+            scrollOffset: _lowerScrollOffset,
+            maxStep: lowerCardWidth * 0.82,
+          );
+
+          // Start the viewport at the same offset used for the very first paint.
+          _lowerController ??= ScrollController(
+            initialScrollOffset: lowerLayout.offset,
+          );
+
+          final pending = <String>{};
+          if (_collection.isAnimating) {
+            for (var i = 0; i < _incoming.length; i++) {
+              if (_collection.progress(i) < 1) {
+                pending.add(_incoming[i].cardId);
+              }
+            }
+          }
+          // Reserve the new slots at once, but only expose landed cards to taps.
+          final waiting = <int>{};
+          if (pending.isNotEmpty) {
+            for (var i = 0; i < rankGroups.length; i++) {
+              final group = rankGroups[i];
+              final ready = group.unselectedCards
+                  .where((c) => !pending.contains(c.cardId))
+                  .toList();
+              if (ready.isEmpty && group.selected.isEmpty) {
+                waiting.add(i);
+              } else if (ready.length != group.unselectedCards.length) {
+                rankGroups[i] = RankStackGroup(
+                  rank: group.rank,
+                  selected: group.selected,
+                  unselectedCards: ready,
+                );
+              }
+            }
+          }
+          int landed(int i) => waiting.contains(i) ? 0 : rankGroups[i].count;
+          final newCounts = [
+            for (var i = 0; i < rankGroups.length; i++)
+              waiting.contains(i)
+                  ? 0
+                  : rankGroups[i].unselectedCards
+                        .where((c) => _unseen.contains(c.cardId))
+                        .length,
+          ];
+          final selectedCards = _upperCache ??= orderedSelectedCards(
+            widget.hand,
+            widget.selectedCardIds,
+          );
+
+          final upperZoneTop = 4.0;
+          final upperZoneHeight = selectedCards.isEmpty
+              ? _emptyUpperHeight
+              : upperCardHeight + 18.0;
+          final lowerZoneTop = upperZoneTop + upperZoneHeight + 2.0;
+          final lowerZoneHeight = lowerCardHeight + 56.0;
+          final totalSurfaceHeight = lowerZoneTop + lowerZoneHeight;
+
+          final upperLayout = computeFanLayout(
+            count: selectedCards.length,
+            viewportWidth: viewportWidth,
+            cardWidth: upperCardWidth,
+            baseTop: 6.0,
+            arcDrop: 10.0,
+            minStep: upperCardWidth * 0.72,
+            scrollOffset: _upperScrollOffset,
+            maxStep: upperCardWidth * 0.85,
+            maxTotalAngle: 0.18,
+          );
+
+          _lastCardPoses.clear();
+          for (var i = 0; i < rankGroups.length; i++) {
+            final slot = lowerLayout.slots[i];
+            for (final card in rankGroups[i].unselectedCards) {
+              _lastCardPoses[card.cardId] = (
+                pos: Offset(
+                  slot.left - lowerLayout.offset,
+                  lowerZoneTop + slot.top,
+                ),
+                angle: slot.angle,
+                width: lowerCardWidth,
+              );
+            }
+          }
+
+          // Leave two card widths beyond either edge for fast swipes.
+          bool visible(FanLayout layout, int i, double width) {
+            if (layout.slots.length <= 13) return true;
+            final x = layout.slots[i].left - layout.offset;
+            return x >= -3 * width && x <= viewportWidth + 2 * width;
+          }
+
+          return SizedBox(
+            height: totalSurfaceHeight,
+            width: viewportWidth,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                // Upper selected fan
+                if (selectedCards.isNotEmpty || !_hasArranged)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: upperZoneTop,
+                    height: upperZoneHeight,
+                    child: selectedCards.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Tap to select · Hold and drag to arrange',
+                              style: TextStyle(
+                                color: Color(0xFFA1A1AA),
+                                fontSize: 12,
+                              ),
+                            ),
+                          )
+                        : SingleChildScrollView(
+                            controller: _upperScrollController,
+                            physics: _FanPhysics(upperLayout.step),
+                            scrollDirection: Axis.horizontal,
+                            clipBehavior: Clip.hardEdge,
+                            child: SizedBox(
+                              width: upperLayout.contentWidth,
+                              height: upperZoneHeight,
+                              child: ListenableBuilder(
+                                listenable: _upperScrollController,
+                                builder: (context, _) {
+                                  final liveUpper = computeFanLayout(
+                                    count: selectedCards.length,
+                                    viewportWidth: viewportWidth,
+                                    cardWidth: upperCardWidth,
+                                    baseTop: 6.0,
+                                    arcDrop: 10.0,
+                                    minStep: upperCardWidth * 0.72,
+                                    scrollOffset: _upperScrollOffset,
+                                    maxStep: upperCardWidth * 0.85,
+                                    maxTotalAngle: 0.18,
+                                  );
+                                  for (final slot in liveUpper.slots) {
+                                    final width = upperCardWidth * slot.scale;
+                                    final inset = (upperCardWidth - width) / 2;
+                                    _lastCardPoses[selectedCards[slot.index]
+                                        .cardId] = (
+                                      pos: Offset(
+                                        slot.left - liveUpper.offset + inset,
+                                        upperZoneTop +
+                                            slot.top +
+                                            inset /
+                                                CardSpriteAtlas.cardAspectRatio,
+                                      ),
+                                      angle: slot.angle,
+                                      width: width,
+                                    );
+                                  }
+                                  return Stack(
+                                    clipBehavior: Clip.none,
+                                    children: liveUpper.slots
+                                        .where(
+                                          (slot) => visible(
+                                            liveUpper,
+                                            slot.index,
+                                            upperCardWidth,
+                                          ),
+                                        )
+                                        .map<Widget>((slot) {
+                                          final i = slot.index;
+                                          final card = selectedCards[i];
+                                          final inFlight =
+                                              _flights[card.cardId]
+                                                  ?.toSelected ??
+                                              false;
+                                          return AnimatedPositioned(
+                                            key: ValueKey<String>(
+                                              'upper_${card.cardId}',
+                                            ),
+                                            duration: _motion(
+                                              _upperScrollController,
+                                            ),
+                                            curve: Curves.easeOutCubic,
+                                            left: slot.left,
+                                            top: slot.top,
+                                            child: AnimatedRotation(
+                                              duration: _motion(
+                                                _upperScrollController,
+                                              ),
+                                              curve: Curves.easeOutCubic,
+                                              turns: slot.angle / (2 * math.pi),
+                                              child: Transform.scale(
+                                                scale: slot.scale,
+                                                child: Opacity(
+                                                  opacity: inFlight ? 0.0 : 1.0,
+                                                  child: PlayingCardWidget(
+                                                    card: card,
+                                                    width: upperCardWidth,
+                                                    isSelected: true,
+                                                    liftOnSelect: false,
+                                                    minimalHighlight: true,
+                                                    onTap: () =>
+                                                        _handleTapSelectedCard(
+                                                          card: card,
+                                                          sourceSlot: slot,
+                                                          viewportWidth:
+                                                              viewportWidth,
+                                                          lowerCardWidth:
+                                                              lowerCardWidth,
+                                                          lowerZoneTop:
+                                                              selectedCards
+                                                                      .length ==
+                                                                  1
+                                                              ? upperZoneTop +
+                                                                    _emptyUpperHeight +
+                                                                    2
+                                                              : lowerZoneTop,
+                                                          upperZoneTop:
+                                                              upperZoneTop,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        })
+                                        .toList(),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                  ),
+
+                // Lower rank-grouped fan + dedicated badge overlay pass
+                Positioned(
+                  // Keep the horizontal scroll position when the hint disappears.
+                  key: const ValueKey('lowerFan'),
+                  left: 0,
+                  right: 0,
+                  top: lowerZoneTop,
+                  height: lowerZoneHeight,
+                  child: rankGroups.isEmpty
+                      ? const SizedBox.shrink()
+                      : SingleChildScrollView(
+                          controller: _lowerScrollController,
+                          physics: _FanPhysics(lowerLayout.step),
+                          scrollDirection: Axis.horizontal,
+                          clipBehavior: Clip.hardEdge,
+                          child: SizedBox(
+                            width: lowerLayout.contentWidth,
+                            height: lowerZoneHeight,
+                            child: ListenableBuilder(
+                              listenable: Listenable.merge([
+                                _lowerScrollController,
+                                _dealMotion,
+                              ]),
+                              builder: (context, _) {
+                                final liveLower = computeFanLayout(
+                                  count: rankGroups.length,
+                                  viewportWidth: viewportWidth,
+                                  cardWidth: lowerCardWidth,
+                                  baseTop: 22.0,
+                                  arcDrop: 18.0,
+                                  minStep: lowerCardWidth * 0.72,
+                                  scrollOffset: _lowerScrollOffset,
+                                  maxStep: lowerCardWidth * 0.82,
+                                );
+                                Offset liveCenter(int i) {
+                                  final slot = liveLower.slots[i];
+                                  return Offset(
+                                    slot.left -
+                                        liveLower.offset +
+                                        lowerCardWidth / 2,
+                                    slot.top + lowerCardHeight / 2,
+                                  );
+                                }
+
+                                List<RankStackGroup> liveGroups = rankGroups;
+                                RankStackGroup? lifted;
+                                if (_dragId != null) {
+                                  final source = rankGroups.indexWhere(
+                                    (g) => _slotId(g) == _dragId,
+                                  );
+                                  if (source >= 0) {
+                                    liveGroups = List<RankStackGroup>.of(
+                                      rankGroups,
+                                    );
+                                    var target = 0;
+                                    for (
+                                      var i = 1;
+                                      i < liveGroups.length;
+                                      i++
+                                    ) {
+                                      if ((liveCenter(i).dx - _liftCenter.dx)
+                                              .abs() <
+                                          (liveCenter(target).dx -
+                                                  _liftCenter.dx)
+                                              .abs()) {
+                                        target = i;
+                                      }
+                                    }
+                                    lifted = liveGroups.removeAt(source);
+                                    liveGroups.insert(target, lifted);
+                                  }
+                                }
+                                final lowerIndices = [
+                                  for (var i = 0; i < liveGroups.length; i++)
+                                    if (visible(liveLower, i, lowerCardWidth) ||
+                                        liveGroups[i] == lifted)
+                                      i,
+                                ];
+
+                                void add(int i) => _handleTapRankStack(
+                                  group: liveGroups[i],
+                                  sourceSlot: liveLower.slots[i],
+                                  viewportWidth: viewportWidth,
+                                  upperCardWidth: upperCardWidth,
+                                  lowerZoneTop: lowerZoneTop,
+                                  upperZoneTop: upperZoneTop,
+                                );
+                                return Stack(
+                                  clipBehavior: Clip.none,
+                                  children: <Widget>[
+                                    // Pass 1: Rank stack cards
+                                    for (final i in lowerIndices)
+                                      _buildLowerStackCard(
+                                        group: liveGroups[i],
+                                        waiting: landed(i) == 0,
+                                        dealing:
+                                            _dealFlightProgress(
+                                              i,
+                                              liveGroups.length,
+                                            ) <
+                                            1.0,
+                                        highlighted: newCounts[i] > 0,
+                                        slot: liveLower.slots[i],
+                                        lowerCardWidth: lowerCardWidth,
+                                        onTap: () => add(i),
+                                        onLift:
+                                            liveGroups.length < 2 ||
+                                                pending.isNotEmpty
+                                            ? null
+                                            : () {
+                                                if (_dragId != null) return;
+                                                GameFeedback.select(context);
+                                                setState(() {
+                                                  _dragId = _slotId(
+                                                    liveGroups[i],
+                                                  );
+                                                  _liftOrigin = _liftCenter =
+                                                      liveCenter(i);
+                                                });
+                                              },
+                                        onMove: (details) => _moveDrag(
+                                          details.offsetFromOrigin,
+                                          viewportWidth,
+                                        ),
+                                        onDrop: () => _drop(liveGroups),
+                                      ),
+                                    // Pass 2: Quantity badges always above cards
+                                    for (final i in lowerIndices)
+                                      if (landed(i) > 1 &&
+                                          _dealFlightProgress(
+                                                i,
+                                                liveGroups.length,
+                                              ) >=
+                                              1.0 &&
+                                          liveGroups[i] != lifted)
+                                        AnimatedPositioned(
+                                          key: ValueKey<String>(
+                                            'badge_${liveGroups[i].rank.name}',
+                                          ),
+                                          duration: _motion(
+                                            _lowerScrollController,
+                                          ),
+                                          curve: Curves.easeOutCubic,
+                                          left:
+                                              liveLower.slots[i].left +
+                                              2 +
+                                              math.sin(
+                                                    liveLower.slots[i].angle,
+                                                  ) *
+                                                  lowerCardHeight /
+                                                  2,
+                                          top:
+                                              liveLower.slots[i].top -
+                                              21 -
+                                              math.sin(
+                                                    liveLower.slots[i].angle,
+                                                  ) *
+                                                  lowerCardWidth /
+                                                  2,
+                                          child: TweenAnimationBuilder<double>(
+                                            key: ValueKey(landed(i)),
+                                            duration: const Duration(
+                                              milliseconds: 230,
+                                            ),
+                                            tween: Tween(begin: 1.35, end: 1),
+                                            curve: Curves.easeOutBack,
+                                            builder: (_, scale, child) =>
+                                                Transform.scale(
+                                                  scale: scale,
+                                                  child: child,
+                                                ),
+                                            child: CardQuantityBadge(
+                                              count: landed(i),
+                                              selected:
+                                                  liveGroups[i].selected.length,
+                                            ),
+                                          ),
+                                        ),
+                                    for (final i in lowerIndices)
+                                      if (newCounts[i] > 0 &&
+                                          liveGroups[i] != lifted)
+                                        Positioned(
+                                          key: ValueKey(
+                                            'received_${_slotId(liveGroups[i])}',
+                                          ),
+                                          left: liveLower.slots[i].left,
+                                          top:
+                                              liveLower.slots[i].top +
+                                              lowerCardHeight -
+                                              36,
+                                          child: _ReceivedBadge(
+                                            count: newCounts[i],
+                                            onTap: () =>
+                                                _acknowledge(liveGroups[i]),
+                                          ),
+                                        ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                ),
+
+                for (final index in _collection.airborne)
+                  _incomingFlight(
+                    index,
+                    rankGroups,
+                    lowerLayout,
+                    viewportWidth,
+                    lowerCardWidth,
+                    lowerZoneTop,
+                  ),
+
+                AnimatedBuilder(
+                  animation: _playMotion,
+                  builder: (context, _) {
+                    if (!_playMotion.isAnimating || _outgoingPlay.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    final pileTarget = Offset(
+                      viewportWidth / 2 - lowerCardWidth * 0.3,
+                      -lowerCardHeight * 0.45,
+                    );
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        for (var k = 0; k < _outgoingPlay.length; k++)
+                          () {
+                            final item = _outgoingPlay[k];
+                            final start = _outgoingPlay.length <= 1
+                                ? 0.0
+                                : 0.28 * k / (_outgoingPlay.length - 1);
+                            final t = ((_playMotion.value - start) / 0.72)
+                                .clamp(0.0, 1.0);
+                            if (t >= 1.0) return const SizedBox.shrink();
+                            final eased = Curves.easeOutCubic.transform(t);
+                            final p = CollectionMotion.point(
+                              item.fromPos,
+                              pileTarget,
+                              eased,
+                            );
+                            final angle = uiLerp(
+                              item.fromAngle,
+                              k.isEven ? 0.12 : -0.12,
+                              eased,
+                            );
+                            final scale = uiLerp(1.0, 0.58, eased);
+                            final cardH =
+                                item.width / CardSpriteAtlas.cardAspectRatio;
+                            return Positioned(
+                              key: ValueKey<String>('play_flight_$k'),
+                              left: p.dx,
+                              top: p.dy,
+                              child: IgnorePointer(
+                                child: Transform.rotate(
+                                  angle: angle,
+                                  child: Transform.scale(
+                                    scale: scale,
+                                    child: t >= 0.35
+                                        ? SizedBox(
+                                            width: item.width,
+                                            height: cardH,
+                                            child: const CardBack(),
+                                          )
+                                        : PlayingCardWidget(
+                                            card: item.card,
+                                            width: item.width,
+                                            isSelected: true,
+                                            liftOnSelect: false,
+                                          ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }(),
+                      ],
+                    );
+                  },
+                ),
+
+                AnimatedBuilder(
+                  animation: _dealMotion,
+                  builder: (context, _) {
+                    if (!_dealMotion.isAnimating ||
+                        _dealSlotIndices.isEmpty ||
+                        rankGroups.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    final deckOrigin = Offset(
+                      viewportWidth / 2 - lowerCardWidth / 2,
+                      -lowerCardHeight * 0.35,
+                    );
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        for (var k = 0; k < _dealSlotIndices.length; k++)
+                          () {
+                            final slotIdx = _dealSlotIndices[k].clamp(
+                              0,
+                              rankGroups.length - 1,
+                            );
+                            final t = _dealFlightProgress(
+                              slotIdx,
+                              rankGroups.length,
+                            );
+                            if (t >= 1.0) return const SizedBox.shrink();
+                            final eased = Curves.easeOutCubic.transform(t);
+                            final slot = lowerLayout.slots[slotIdx];
+                            final target = Offset(
+                              slot.left - lowerLayout.offset,
+                              lowerZoneTop + slot.top,
+                            );
+                            final p = CollectionMotion.point(
+                              deckOrigin,
+                              target,
+                              eased,
+                            );
+                            final angle = uiLerp(
+                              -0.18 + (k.isEven ? 0.08 : -0.08),
+                              slot.angle,
+                              eased,
+                            );
+                            final scale = uiLerp(0.62, 1.0, eased);
+                            return Positioned(
+                              key: ValueKey<String>('deal_flight_$k'),
+                              left: p.dx,
+                              top: p.dy,
+                              child: IgnorePointer(
+                                child: Transform.rotate(
+                                  angle: angle,
+                                  child: Transform.scale(
+                                    scale: scale,
+                                    child: PlayingCardWidget(
+                                      card: rankGroups[slotIdx].representative,
+                                      width: lowerCardWidth,
+                                      isSelected: false,
+                                      liftOnSelect: false,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }(),
+                      ],
+                    );
+                  },
+                ),
+
+                // Active flight layer spanning both fans
+                for (final flight in _flights.values)
+                  AnimatedBuilder(
+                    key: ValueKey<String>('flight_${flight.card.cardId}'),
+                    animation: flight.controller,
+                    builder: (context, _) {
+                      final t = Curves.easeOutCubic.transform(
+                        flight.controller.value,
+                      );
+                      final left = uiLerp(flight.fromLeft, flight.toLeft, t);
+                      final top = uiLerp(flight.fromTop, flight.toTop, t);
+                      final angle = uiLerp(flight.fromAngle, flight.toAngle, t);
+                      final cardW = uiLerp(
+                        flight.toSelected ? lowerCardWidth : upperCardWidth,
+                        flight.toSelected ? upperCardWidth : lowerCardWidth,
+                        t,
+                      );
+                      return Positioned(
+                        left: left,
+                        top: top,
+                        child: IgnorePointer(
+                          child: Transform.rotate(
+                            angle: angle,
+                            child: PlayingCardWidget(
+                              card: flight.card,
+                              width: cardW,
+                              isSelected: flight.toSelected,
+                              liftOnSelect: false,
+                              minimalHighlight: true,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+
+                if (_dragId != null)
+                  for (final lifted in rankGroups.where(
+                    (g) => _slotId(g) == _dragId,
+                  ))
+                    Positioned(
+                      key: const ValueKey('liftedCard'),
+                      left: (_liftCenter.dx - lowerCardWidth / 2).clamp(
+                        0.0,
+                        math.max(0.0, viewportWidth - lowerCardWidth),
+                      ),
+                      top:
+                          lowerZoneTop +
+                          _liftCenter.dy -
+                          lowerCardHeight / 2 -
+                          26,
+                      child: IgnorePointer(
+                        child: Transform.scale(
+                          scale: 1.09,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              PlayingCardWidget(
+                                card: lifted.representative,
+                                width: lowerCardWidth,
+                                isSelected: true,
+                                liftOnSelect: false,
+                              ),
+                              if (lifted.count > 1)
+                                Positioned(
+                                  top: -15,
+                                  left: 2,
+                                  child: CardQuantityBadge(
+                                    count: lifted.count,
+                                    selected: lifted.selected.length,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                // Unobtrusive Clear control when cards are selected
+                if (selectedCards.isNotEmpty)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: GestureDetector(
+                      onTap: () => _handleClearSelection(
+                        currentUpperCards: selectedCards,
+                        currentUpperLayout: upperLayout,
+                        viewportWidth: viewportWidth,
+                        lowerCardWidth: lowerCardWidth,
+                        lowerZoneTop: upperZoneTop + _emptyUpperHeight + 2,
+                        upperZoneTop: upperZoneTop,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF121212),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF292929)),
+                        ),
+                        child: const Text(
+                          'Clear',
+                          style: TextStyle(
+                            color: Color(0xFFA1A1AA),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -1289,6 +1760,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   Widget _buildLowerStackCard({
     required bool highlighted,
     required bool waiting,
+    bool dealing = false,
     required RankStackGroup group,
     required FanSlot slot,
     required double lowerCardWidth,
@@ -1310,7 +1782,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
         child: Transform.scale(
           scale: slot.scale,
           child: Opacity(
-            opacity: waiting
+            opacity: (waiting || dealing)
                 ? 0
                 : _dragId == _slotId(group)
                 ? .15
