@@ -1,8 +1,11 @@
-# Phase 3 Report — Bluff UI, Multiplayer and Gameplay (Steps A–C)
+# Phase 3 Report — Bluff beta
 
 - **Phase:** 3 — Bluff game UI & multiplayer integration
 - **Branch:** `phase-3-bluff-ui`
-- **Status:** Awaiting sign-off (manual emulator + physical phone verification)
+- **Status:** Accepted for beta. Earlier progress notes below are historical.
+- **Final verification:** Dart package analysis and Flutter analysis passed. All 84 Dart and 183 Flutter tests passed. Android ARM64 release build succeeded (28.9 MB).
+- **Extended scope:** The beta includes room reuse, the game library, reconnect handling, feedback, animation settings and collection flights through FEEL.4E.
+- **Manual follow-up:** Check collection and sound timing, cold deals, larger rooms and dedicated tables on devices. No fresh physical run for this build. Host process recovery and production signing remain open.
 - **Initial report date:** 2026-12-13
 
 ## Step C completion and 3C.13 results
