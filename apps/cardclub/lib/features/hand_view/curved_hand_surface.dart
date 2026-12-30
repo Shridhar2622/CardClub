@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cardclub/features/bluff/card_flight_overlay.dart';
 import 'package:cardclub/features/bluff/collection_motion.dart';
+import 'package:cardclub/features/feedback/animation_lab.dart';
 import 'package:cardclub/features/feedback/cardclub_feedback.dart';
 import 'package:cardclub/features/hand_view/card_back.dart';
 import 'package:cardclub/features/hand_view/card_sprite_atlas.dart';
@@ -307,6 +308,7 @@ class CurvedHandSurface extends StatefulWidget {
     required this.onSelectionChanged,
     this.sessionId = 'local',
     this.matchNumber = 1,
+    this.handSettleMs = 180,
   });
 
   /// All physical cards in the player's private hand.
@@ -317,6 +319,7 @@ class CurvedHandSurface extends StatefulWidget {
 
   final String sessionId;
   final int matchNumber;
+  final int handSettleMs;
 
   /// Collapse duplicate ranks into one selectable stack.
   final bool grouped;
@@ -360,6 +363,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   final Map<String, ({Offset pos, double angle, double width})> _lastCardPoses =
       <String, ({Offset pos, double angle, double width})>{};
   bool _penaltyTriggered = false;
+  bool _overlayOwnsCollection = false;
+  final Map<String, LocalCollectionTarget> _lastCollectionTargets =
+      <String, LocalCollectionTarget>{};
 
   void _onDealTick() {
     if (_dealMotion.status == AnimationStatus.completed) {
@@ -383,6 +389,9 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       _penaltyTriggered = true;
       _penaltyShake.forward(from: 0);
       GameFeedback.penalty(context);
+    }
+    if (_collection.status == AnimationStatus.completed) {
+      _overlayOwnsCollection = false;
     }
     _rotate();
   }
@@ -513,7 +522,7 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
   Duration _motion(ScrollController controller) =>
       controller.hasClients && controller.position.isScrollingNotifier.value
       ? Duration.zero
-      : const Duration(milliseconds: 260);
+      : Duration(milliseconds: widget.handSettleMs);
 
   final Map<String, _FlightEntry> _flights = <String, _FlightEntry>{};
 
@@ -583,6 +592,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       _playMotion.stop();
       _outgoingPlay = const [];
       _lastCardPoses.clear();
+      _overlayOwnsCollection = false;
+      _collection.stop();
       CardFlightOverlay.maybeOf(context)?.cancel();
     }
     if (widget.selectedCardIds.isNotEmpty ||
@@ -697,10 +708,33 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
       if (added.length == oldWidget.playerView!.publicView.pileCount) {
         _unseen.addAll(added.map((c) => c.cardId));
         if (!MediaQuery.disableAnimationsOf(context)) {
+          double speedMult = 1.0;
+          try {
+            final cfg = ProviderScope.containerOf(
+              context,
+              listen: false,
+            ).read(animationLabProvider);
+            speedMult =
+                cfg.singleDurationMs /
+                AnimationLabConfig.defaultSingleDurationMs;
+          } on Object {
+            speedMult = 1.0;
+          }
           _penaltyTriggered = false;
           _incoming = added;
-          _collection.start(added.length);
+          _collection.start(added.length, speedMultiplier: speedMult);
+          final overlay = CardFlightOverlay.maybeOf(context);
+          _overlayOwnsCollection =
+              overlay?.launchLocalCollection(
+                cards: added,
+                speedMultiplier: speedMult,
+                resolveTargets: () => Map<String, LocalCollectionTarget>.of(
+                  _lastCollectionTargets,
+                ),
+              ) ??
+              false;
         } else {
+          _overlayOwnsCollection = false;
           GameFeedback.penalty(context);
         }
       }
@@ -712,6 +746,8 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
               widget.selectedCardIds.contains(c.cardId),
         )) {
       _collection.stop();
+      _overlayOwnsCollection = false;
+      CardFlightOverlay.maybeOf(context)?.cancelCollection();
     }
     final staleFlightIds = _flights.keys
         .where((id) => !validIds.contains(id))
@@ -1321,6 +1357,56 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                                       i,
                                 ];
 
+                                // Record screen-space collection destinations for
+                                // every card (clamped to viewport edges when offscreen).
+                                final handBox =
+                                    this.context.findRenderObject()
+                                        as RenderBox?;
+                                if (handBox != null && handBox.hasSize) {
+                                  _lastCollectionTargets.clear();
+                                  for (var i = 0; i < liveGroups.length; i++) {
+                                    final slot = liveLower.slots[i];
+                                    final rawLeft =
+                                        slot.left - liveLower.offset;
+                                    final clampedLeft = rawLeft.clamp(
+                                      0.0,
+                                      math.max(
+                                        0.0,
+                                        viewportWidth - lowerCardWidth,
+                                      ),
+                                    );
+                                    final isOffscreen =
+                                        (rawLeft - clampedLeft).abs() > 0.5;
+                                    final localCenter = Offset(
+                                      clampedLeft + lowerCardWidth / 2,
+                                      lowerZoneTop +
+                                          slot.top +
+                                          lowerCardHeight / 2,
+                                    );
+                                    final target = LocalCollectionTarget(
+                                      globalCenter: handBox.localToGlobal(
+                                        localCenter,
+                                      ),
+                                      size: Size(
+                                        lowerCardWidth * slot.scale,
+                                        lowerCardHeight * slot.scale,
+                                      ),
+                                      angle: slot.angle,
+                                      isOffscreen: isOffscreen,
+                                    );
+                                    for (final c
+                                        in liveGroups[i].unselectedCards) {
+                                      _lastCollectionTargets[c.cardId] = target;
+                                    }
+                                    for (final c in _incoming) {
+                                      if (_targets(liveGroups[i], c)) {
+                                        _lastCollectionTargets[c.cardId] =
+                                            target;
+                                      }
+                                    }
+                                  }
+                                }
+
                                 void add(int i) => _handleTapRankStack(
                                   group: liveGroups[i],
                                   sourceSlot: liveLower.slots[i],
@@ -1446,15 +1532,16 @@ class _CurvedHandSurfaceState extends State<CurvedHandSurface>
                         ),
                 ),
 
-                for (final index in _collection.airborne)
-                  _incomingFlight(
-                    index,
-                    rankGroups,
-                    lowerLayout,
-                    viewportWidth,
-                    lowerCardWidth,
-                    lowerZoneTop,
-                  ),
+                if (!_overlayOwnsCollection)
+                  for (final index in _collection.airborne)
+                    _incomingFlight(
+                      index,
+                      rankGroups,
+                      lowerLayout,
+                      viewportWidth,
+                      lowerCardWidth,
+                      lowerZoneTop,
+                    ),
 
                 AnimatedBuilder(
                   animation: _playMotion,

@@ -433,7 +433,8 @@ void main() {
       ).state;
       await tester.pumpWidget(buildFeedback(state.publicView()));
       // This fixture has no table or hand to deliver a landing callback.
-      await tester.pump(const Duration(milliseconds: 610));
+      // Safety timer scales with the approved 570 ms multi-card default + stagger + 200 ms.
+      await tester.pump(const Duration(milliseconds: 800));
       expect(
         played.map((e) => e['clip']).toList(),
         containsAll(<String>['play_multi', 'turn_start']),

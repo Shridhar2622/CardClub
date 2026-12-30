@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:cardclub/features/bluff/latency_diagnostics_screen.dart';
+import 'package:cardclub/features/feedback/animation_lab_screen.dart';
+import 'package:cardclub/features/feedback/animations_settings_screen.dart';
 import 'package:cardclub/features/hand_view/bluff_route.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
 import 'package:cardclub/features/lobby/create_bluff_game_screen.dart';
@@ -136,6 +138,26 @@ class _HomeState extends State<CardClubHomeScreen> {
                     value: prefs.haptics,
                     onChanged: (value) => unawaited(feedback.setHaptics(value)),
                   ),
+                  ListTile(
+                    title: const Text(
+                      'Animations',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    trailing: const Icon(
+                      Icons.chevron_right,
+                      color: Colors.white54,
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AnimationsSettingsScreen(),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                   const Divider(color: Color(0xFF292929), height: 16),
                   Theme(
                     data: Theme.of(ctx)
@@ -178,6 +200,29 @@ class _HomeState extends State<CardClubHomeScreen> {
                           },
                         ),
                         if (kDebugMode) ...<Widget>[
+                          ListTile(
+                            leading: const Icon(
+                              Icons.tune,
+                              color: Colors.white54,
+                            ),
+                            title: const Text(
+                              'Animation Lab (Dev)',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 14,
+                              ),
+                            ),
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              unawaited(
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const AnimationLabScreen(),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                           ListTile(
                             leading: const Icon(
                               Icons.play_arrow,

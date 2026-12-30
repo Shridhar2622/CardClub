@@ -4,6 +4,7 @@ import 'package:cardclub/features/bluff/card_flight_overlay.dart';
 import 'package:cardclub/features/bluff/card_formatters.dart';
 import 'package:cardclub/features/bluff/collection_motion.dart';
 import 'package:cardclub/features/bluff/latency_diagnostics.dart';
+import 'package:cardclub/features/feedback/animation_lab.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart'
     show kCardClubGreen;
 import 'package:cardclub/features/table_view/table_art.dart';
@@ -23,6 +24,7 @@ class MasterTableView extends StatefulWidget {
     this.showTurn = true,
     this.showChallengeBanner = true,
     this.localPlayerId,
+    this.placementConfig = const AnimationLabConfig(),
     this.onRemotePlayLanded,
   });
 
@@ -46,6 +48,9 @@ class MasterTableView extends StatefulWidget {
 
   /// Optional local player ID used to display `"You declared"`.
   final String? localPlayerId;
+
+  /// Active placement timing configuration (from Animation Lab).
+  final AnimationLabConfig placementConfig;
 
   /// Called once when the first card of a remote play lands on the pile.
   final VoidCallback? onRemotePlayLanded;
@@ -86,7 +91,7 @@ class _MasterTableState extends State<MasterTableView>
     if (_action == _Action.play &&
         !_suppressPlayBacks &&
         !_remoteLandedNotified &&
-        (_flightTime(0) >= 1.0 ||
+        (_flightTime(0) >= 0.90 ||
             _motion.status == AnimationStatus.completed)) {
       _remoteLandedNotified = true;
       widget.onRemotePlayLanded?.call();
@@ -152,8 +157,14 @@ class _MasterTableState extends State<MasterTableView>
     if (id != null) {
       _action = _Action.challenge;
       _recipient = id;
-      _suppressPlayBacks = false;
-      _motion.start(before.pileCount);
+      _suppressPlayBacks =
+          widget.localPlayerId != null &&
+          id == widget.localPlayerId &&
+          _overlay != null;
+      final mult =
+          widget.placementConfig.singleDurationMs /
+          AnimationLabConfig.defaultSingleDurationMs;
+      _motion.start(before.pileCount, speedMultiplier: mult);
       latencyDiagnostics.recordAnimationStartFromState();
     } else if (publicView.isOpeningPlay && !before.isOpeningPlay) {
       _deal();
@@ -169,6 +180,7 @@ class _MasterTableState extends State<MasterTableView>
         isLocalPlay
             ? PlacementTiming.durationMs(
                 publicView.pileCount - before.pileCount,
+                widget.placementConfig,
               )
             : 560,
         seat: publicView.lastPlayedByPlayerId,
@@ -202,6 +214,8 @@ class _MasterTableState extends State<MasterTableView>
       return PlacementTiming.progress(
         _motion.value * _motion.duration!.inMilliseconds,
         index,
+        _quantity,
+        widget.placementConfig,
       );
     }
     final span = _quantity == 1
@@ -293,6 +307,11 @@ class _MasterTableState extends State<MasterTableView>
             ),
           ),
         );
+      }
+      if (_suppressPlayBacks) {
+        // Local recipient's continuous pile-to-hand collection is rendered on
+        // the shared CardFlightOverlay; suppress duplicate local-seat backs.
+        return const SizedBox.shrink();
       }
       return Stack(
         children: [for (final i in _motion.airborne) _back(i, from, to)],

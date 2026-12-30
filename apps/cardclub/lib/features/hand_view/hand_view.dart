@@ -27,6 +27,7 @@ class HandView extends StatefulWidget {
     this.playerNames = const <String, String>{},
     this.sessionId = 'local',
     this.matchNumber = 1,
+    this.handSettleMs = 180,
   });
 
   /// Private projection for the current viewer.
@@ -45,6 +46,7 @@ class HandView extends StatefulWidget {
   final bool connected;
   final String sessionId;
   final int matchNumber;
+  final int handSettleMs;
 
   /// Whether to show the latest-claim line near Challenge (hidden when the
   /// central Master Table declaration is already visible).
@@ -463,6 +465,7 @@ class _HandViewState extends State<HandView> {
       playerView: widget.playerView,
       sessionId: widget.sessionId,
       matchNumber: widget.matchNumber,
+      handSettleMs: widget.handSettleMs,
       grouped: _grouped,
       sortRequest: _sortRequest,
       hand: hand,

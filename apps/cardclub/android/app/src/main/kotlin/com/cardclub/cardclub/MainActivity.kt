@@ -72,6 +72,10 @@ class MainActivity : FlutterActivity() {
                             if (key == "cardBack" && value is Int && value in 0..12) editor.putInt("cardBack", value)
                             if (key == "setupDeckCount" && value is Int && value >= 1) editor.putInt("setupDeckCount", value)
                             if (key == "setupCardsPerPlayer" && value is Int && value >= 1) editor.putInt("setupCardsPerPlayer", value)
+                            if (key is String && key.startsWith("anim_")) {
+                                if (value is Int) editor.putInt(key, value)
+                                if (value is String) editor.putString(key, value)
+                            }
                         }
                         editor.apply()
                         result.success(null)

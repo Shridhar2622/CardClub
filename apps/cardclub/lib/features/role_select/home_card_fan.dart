@@ -35,45 +35,46 @@ class HomeCardFan extends StatefulWidget {
     PlayingCard(suit: Suit.clubs, rank: Rank.king, cardId: 'lib_kc'),
   ];
 
-  /// Width of each card in logical pixels.
-  final double cardWidth;
+  static final Map<String, ui.Image> _thumbCache = <String, ui.Image>{};
+  static final Map<String, Future<ui.Image?>> _inFlight =
+      <String, Future<ui.Image?>>{};
 
-  /// Cards to display (expected length: 3).
-  final List<PlayingCard> cards;
+  static String _keyFor(PlayingCard card) =>
+      '${card.suit.name}_${card.rank.name}';
 
-  /// Uses an asymmetric diagonal cascade instead of a centered fan.
-  final bool cascade;
-
-  @override
-  State<HomeCardFan> createState() => _HomeCardFanState();
-}
-
-class _HomeCardFanState extends State<HomeCardFan> {
-  final List<ui.Image?> _cropped = List<ui.Image?>.filled(3, null);
-  bool _disposed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_loadThumbnails());
+  /// Asynchronously prewarms lightweight cropped decorative thumbnails without
+  /// retaining full-resolution sprite sheets.
+  static Future<void> prewarm(List<PlayingCard> cards) async {
+    await Future.wait(cards.map(_loadOrCrop));
   }
 
-  Future<void> _loadThumbnails() async {
-    for (var i = 0; i < widget.cards.length && i < 3; i++) {
-      if (_disposed) return;
-      final card = widget.cards[i];
-      final img = await _cropSingleCard(card);
-      if (_disposed) {
-        img?.dispose();
-        return;
-      }
-      if (mounted && img != null) {
-        setState(() => _cropped[i] = img);
-      }
+  /// Number of currently cached decorative card thumbnails.
+  static int get cachedCount => _thumbCache.length;
+
+  /// Clears cached decorative thumbnails (primarily for tests).
+  static void clearCache() {
+    for (final image in _thumbCache.values) {
+      image.dispose();
     }
+    _thumbCache.clear();
+    _inFlight.clear();
   }
 
-  Future<ui.Image?> _cropSingleCard(PlayingCard card) async {
+  static Future<ui.Image?> _loadOrCrop(PlayingCard card) {
+    final key = _keyFor(card);
+    final cached = _thumbCache[key];
+    if (cached != null) return Future<ui.Image?>.value(cached);
+    return _inFlight.putIfAbsent(key, () async {
+      final img = await _cropSingleCard(card);
+      if (img != null) {
+        _thumbCache[key] = img;
+      }
+      _inFlight.remove(key);
+      return img;
+    });
+  }
+
+  static Future<ui.Image?> _cropSingleCard(PlayingCard card) async {
     try {
       final bytes = await rootBundle.load(
         CardSpriteAtlas.assetPathForSuit(card.suit),
@@ -115,13 +116,57 @@ class _HomeCardFanState extends State<HomeCardFan> {
     }
   }
 
+  /// Width of each card in logical pixels.
+  final double cardWidth;
+
+  /// Cards to display (expected length: 3).
+  final List<PlayingCard> cards;
+
+  /// Uses an asymmetric diagonal cascade instead of a centered fan.
+  final bool cascade;
+
+  @override
+  State<HomeCardFan> createState() => _HomeCardFanState();
+}
+
+class _HomeCardFanState extends State<HomeCardFan> {
+  final List<ui.Image?> _cropped = List<ui.Image?>.filled(3, null);
+  bool _disposed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    for (var i = 0; i < widget.cards.length && i < 3; i++) {
+      _cropped[i] =
+          HomeCardFan._thumbCache[HomeCardFan._keyFor(widget.cards[i])];
+    }
+    if (_cropped.any((img) => img == null)) {
+      unawaited(_loadThumbnails());
+    }
+    if (identical(widget.cards, HomeCardFan.defaultCards)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(HomeCardFan.prewarm(HomeCardFan.bluffCards));
+      });
+    }
+  }
+
+  Future<void> _loadThumbnails() async {
+    final results = await Future.wait([
+      for (var i = 0; i < widget.cards.length && i < 3; i++)
+        HomeCardFan._loadOrCrop(widget.cards[i]),
+    ]);
+    if (_disposed || !mounted) return;
+    setState(() {
+      for (var i = 0; i < results.length; i++) {
+        _cropped[i] = results[i];
+      }
+    });
+  }
+
   @override
   void dispose() {
     _disposed = true;
-    for (var i = 0; i < _cropped.length; i++) {
-      _cropped[i]?.dispose();
-      _cropped[i] = null;
-    }
+    // Shared thumbnails live in HomeCardFan._thumbCache across route hops.
     super.dispose();
   }
 

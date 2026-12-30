@@ -13,6 +13,7 @@ import 'package:cardclub/features/bluff/latency_diagnostics.dart';
 import 'package:cardclub/features/bluff/latency_diagnostics_screen.dart';
 import 'package:cardclub/features/bluff/match_results.dart';
 import 'package:cardclub/features/bluff/session_controller.dart';
+import 'package:cardclub/features/feedback/animation_lab.dart';
 import 'package:cardclub/features/hand_view/hand_view.dart';
 import 'package:cardclub/features/hand_view/hand_privacy.dart';
 import 'package:cardclub/features/hand_view/playing_card_widget.dart';
@@ -831,26 +832,28 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
                 onChangeSettings: onChangeSettings,
                 onChooseAnotherGame: onChooseAnotherGame,
                 onEndRoom: onEndRoom,
-                child: Builder(
-                  builder: (overlayCtx) => CardFlightOverlay(
-                    key: _flightOverlayKey,
-                    playIdentity: (
-                      sessionId,
-                      matchNumber,
-                      playerView?.playerId,
-                      publicView.stats.turns,
-                    ),
-                    suppressed: _hidden || !connected || fastBotSpeed,
-                    onFirstCardLanded: () =>
-                        GameFeedback.playLanded(overlayCtx),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        return switch (mode) {
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Builder(
+                    builder: (overlayCtx) {
+                      final animCfg = ref.watch(animationLabProvider);
+                      return CardFlightOverlay(
+                        key: _flightOverlayKey,
+                        playIdentity: (
+                          sessionId,
+                          matchNumber,
+                          playerView?.playerId,
+                        ),
+                        suppressed: _hidden || !connected || fastBotSpeed,
+                        config: animCfg,
+                        onFirstCardLanded: () =>
+                            GameFeedback.playLanded(overlayCtx),
+                        child: switch (mode) {
                           HostingMode.mode2DedicatedTable => MasterTableView(
                             publicView: publicView,
                             gameLog: gameLog,
                             playerNames: playerNames,
                             compact: false,
+                            placementConfig: animCfg,
                             onRemotePlayLanded: () =>
                                 GameFeedback.playLanded(overlayCtx),
                           ),
@@ -861,6 +864,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
                                     publicView: publicView,
                                     gameLog: gameLog,
                                     playerNames: playerNames,
+                                    placementConfig: animCfg,
                                     onRemotePlayLanded: () =>
                                         GameFeedback.playLanded(overlayCtx),
                                   )
@@ -875,9 +879,9 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
                                     onPass: onPass,
                                     onChallenge: onChallenge,
                                   ),
-                        };
-                      },
-                    ),
+                        },
+                      );
+                    },
                   ),
                 ),
               ),
@@ -945,6 +949,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
                     playerNames: playerNames,
                     localPlayerId: playerView.playerId,
                     compact: false,
+                    placementConfig: ref.watch(animationLabProvider),
                     onRemotePlayLanded: () =>
                         GameFeedback.playLanded(overlayCtx),
                   ),
@@ -966,6 +971,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
                 playerNames: playerNames,
                 localPlayerId: playerView.playerId,
                 compact: false,
+                placementConfig: ref.watch(animationLabProvider),
                 onRemotePlayLanded: () => GameFeedback.playLanded(overlayCtx),
                 showTurn: _hidden,
                 showChallengeBanner:
@@ -1009,6 +1015,7 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
       playerNames: playerNames,
       localPlayerId: playerView.playerId,
       compact: compact,
+      placementConfig: ref.watch(animationLabProvider),
       onRemotePlayLanded: () => GameFeedback.playLanded(overlayCtx),
       showTurn: _hidden,
       showChallengeBanner:
@@ -1301,6 +1308,9 @@ class _BluffGameScreenState extends ConsumerState<BluffGameScreen>
         showLatestClaim: _mode1Switchable && _mode1ShowingHand,
         playerView: playerView,
         playerNames: playerNames,
+        handSettleMs: ref.watch(
+          animationLabProvider.select((c) => c.handSettleMs),
+        ),
         onPlay: (cardIds, declaredRank) {
           onPlay(playerView.playerId, cardIds, declaredRank);
         },

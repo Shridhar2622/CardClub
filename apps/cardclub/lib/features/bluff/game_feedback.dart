@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cardclub/features/bluff/collection_motion.dart';
+import 'package:cardclub/features/feedback/animation_lab.dart';
+import 'package:cardclub/features/feedback/animation_lab_screen.dart';
+import 'package:cardclub/features/feedback/animations_settings_screen.dart';
 import 'package:cardclub/features/feedback/cardclub_feedback.dart';
 import 'package:cardclub/features/hand_view/card_back.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:game_engine/game_engine.dart';
@@ -338,10 +343,10 @@ class _FeedbackState extends State<GameFeedback> {
         context: context,
         backgroundColor: const Color(0xff102620),
         isScrollControlled: true,
-        builder: (_) => UncontrolledProviderScope(
+        builder: (sheetCtx) => UncontrolledProviderScope(
           container: _container,
           child: Consumer(
-            builder: (context, sheetRef, _) {
+            builder: (sheetContext, sheetRef, _) {
               final prefs = sheetRef.watch(cardClubFeedbackProvider);
               final notifier = sheetRef.read(cardClubFeedbackProvider.notifier);
               return SafeArea(
@@ -378,6 +383,27 @@ class _FeedbackState extends State<GameFeedback> {
                           if (!value || !widget.bots || widget.fast) {
                             setState(() => _line = null);
                           }
+                        },
+                      ),
+                      ListTile(
+                        title: const Text(
+                          'Animations',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right,
+                          color: Colors.white54,
+                        ),
+                        onTap: () {
+                          Navigator.of(sheetCtx).pop();
+                          unawaited(
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const AnimationsSettingsScreen(),
+                              ),
+                            ),
+                          );
                         },
                       ),
                       if (widget.lockedCardBackDesign == null) ...<Widget>[
@@ -434,6 +460,52 @@ class _FeedbackState extends State<GameFeedback> {
                           ),
                         ),
                       ],
+                      if (kDebugMode)
+                        Theme(
+                          data: Theme.of(sheetContext)
+                              .copyWith(dividerColor: Colors.transparent),
+                          child: ExpansionTile(
+                            tilePadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                            ),
+                            title: const Text(
+                              'Advanced',
+                              style: TextStyle(
+                                color: Colors.white54,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            iconColor: Colors.white38,
+                            collapsedIconColor: Colors.white38,
+                            children: [
+                              ListTile(
+                                leading: const Icon(
+                                  Icons.tune,
+                                  color: Colors.white54,
+                                ),
+                                title: const Text(
+                                  'Animation Lab (Dev)',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                onTap: () {
+                                  Navigator.of(sheetCtx).pop();
+                                  unawaited(
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) =>
+                                            const AnimationLabScreen(),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -541,10 +613,16 @@ class _FeedbackState extends State<GameFeedback> {
         suppressed: widget.fast,
         volume: 0.6,
       );
+      final speedMult =
+          _container.read(animationLabProvider).singleDurationMs /
+          AnimationLabConfig.defaultSingleDurationMs;
+      final firstLaunchMs = CollectionMotion.launchTimeMs(
+        0,
+        before.pileCount,
+        speedMultiplier: speedMult,
+      );
       _feedback.scheduleDelayed(
-        delay: Duration(
-          milliseconds: CollectionMotion.launchTimeMs(0, before.pileCount),
-        ),
+        delay: Duration(milliseconds: firstLaunchMs),
         cue: FeedbackCue.collect,
         sessionId: widget.sessionId,
         matchNumber: widget.matchNumber,
@@ -552,10 +630,14 @@ class _FeedbackState extends State<GameFeedback> {
         foreground: widget.foreground,
         suppressed: widget.fast,
       );
-      var lastTickMs = CollectionMotion.launchTimeMs(0, before.pileCount);
+      var lastTickMs = firstLaunchMs;
       var scheduledTicks = 0;
       for (var i = 1; i < before.pileCount && scheduledTicks < 7; i++) {
-        final launchMs = CollectionMotion.launchTimeMs(i, before.pileCount);
+        final launchMs = CollectionMotion.launchTimeMs(
+          i,
+          before.pileCount,
+          speedMultiplier: speedMult,
+        );
         if (launchMs - lastTickMs < 95) continue;
         lastTickMs = launchMs;
         scheduledTicks++;
@@ -598,10 +680,15 @@ class _FeedbackState extends State<GameFeedback> {
       if (MediaQuery.disableAnimationsOf(context)) {
         _notifyPlayLanded();
       } else {
-        // Only a safety net for missing animation callbacks. A single remote
-        // card takes 560 ms, so never preempt it with a shorter audio timer.
+        // Only a safety net for missing animation callbacks. Wait longer than
+        // any configured Animation Lab duration so slow throws never preempt.
+        final animCfg = _container.read(animationLabProvider);
+        final safetyMs = math.max(
+          600,
+          animCfg.totalDurationMs(now.lastPlayCount) + 200,
+        );
         _playFallbackTimer = Timer(
-          const Duration(milliseconds: 600),
+          Duration(milliseconds: safetyMs),
           _notifyPlayLanded,
         );
       }
