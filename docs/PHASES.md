@@ -1,7 +1,7 @@
 # CardClub Phases
 
-- **Current Phase:** Phase 3 — Bluff beta
-- **Current Status:** Accepted for beta. Game 2 planning is next. Remaining device checks stay open.
+- **Current Phase:** Phase 8 — Game 2 setup on `feature/game-2`
+- **Current Status:** [Plan awaiting rules and approval](phases/phase-8-plan.md). The owner prioritized Game 2 setup ahead of remaining phases 4–7 work. Bluff remains available at `v0.3.0-beta`.
 
 ## Phase Tracker
 
@@ -15,7 +15,7 @@
 | 5 | Table and hand | Verify split and dedicated modes | Real devices in both modes | Implemented, checks open |
 | 6 | Playtest | Expand two-phone feedback to larger rooms | Document 3–6 phone runs | Partial |
 | 7 | Polish | Onboarding, audio timing and challenge clarity | Device review | Deferred |
-| 8 | Second game | Build a second concrete game before extracting common interfaces | Both games pass privacy and room tests | Planning next |
+| 8 | Second game | Build a second concrete game before extracting common interfaces | Both games pass privacy and room tests | Plan awaiting approval |
 | 9+ | Expansion | Additional platforms, Free Table and more games | Per-project plans | Deferred |
 
 ## Parked
